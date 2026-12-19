@@ -1,11 +1,13 @@
 import os
 from datetime import datetime, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.db import check_database_connection
+
 APP_NAME = "ECOSPECTIVE API"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 
 origins = [
     origin.strip()
@@ -19,7 +21,7 @@ origins = [
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
-    description="Backend foundation for the ECOSPECTIVE geospatial environmental intelligence platform.",
+    description="Backend for the ECOSPECTIVE geospatial environmental intelligence platform.",
 )
 
 app.add_middleware(
@@ -50,15 +52,31 @@ async def health_check():
     }
 
 
+@app.get("/api/v1/health/database", tags=["System"])
+def database_health_check():
+    result = check_database_connection()
+
+    if not result["connected"]:
+        raise HTTPException(
+            status_code=503,
+            detail="Database is unavailable or PostGIS is not enabled. Check the database service and DATABASE_URL.",
+        )
+
+    return {
+        "status": "healthy",
+        **result,
+    }
+
+
 @app.get("/api/v1/platform", tags=["Platform"])
 async def platform_info():
     return {
         "platform": "ECOSPECTIVE",
-        "stage": "backend-foundation",
+        "stage": "database-foundation",
         "pilot_region": "Wayanad",
         "capabilities": {
-            "geospatial_data_api": "planned",
-            "spatial_database": "planned",
+            "geospatial_data_api": "in_development",
+            "spatial_database": "postgresql_postgis",
             "environmental_models": "planned",
             "scenario_analysis": "planned",
         },
