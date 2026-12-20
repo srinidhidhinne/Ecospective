@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 import "./MapExplorer.css";
+import { createProject, listProjects } from "../services/api";
 
 const WAYANAD_CENTER = [11.6854, 76.132];
 
@@ -198,10 +199,32 @@ export default function MapExplorer() {
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [projectName, setProjectName] = useState("Wayanad Development Project");
+  const [savedProjects, setSavedProjects] = useState([]);
+  const [savingProject, setSavingProject] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
 
   const selectedLayer = MAP_LAYERS[activeLayer];
 
-  // Restore the previously saved boundary when this page opens.
+  // Load projects stored in PostgreSQL/PostGIS when this page opens.
+  useEffect(() => {
+    async function loadSavedProjects() {
+      setLoadingProjects(true);
+      try {
+        const projects = await listProjects();
+        setSavedProjects(projects);
+      } catch (error) {
+        setSearchError(error.message);
+      } finally {
+        setLoadingProjects(false);
+      }
+    }
+
+    loadSavedProjects();
+  }, []);
+
+  // Restore the previously saved local boundary as a fallback for older work.
   useEffect(() => {
     try {
       const savedBoundary = localStorage.getItem(STORAGE_KEY);
@@ -253,26 +276,77 @@ export default function MapExplorer() {
     setDrawing(true);
   }
 
-  function finishBoundary() {
+  async function finishBoundary() {
     if (points.length < 3) {
       setSearchError("Add at least 3 boundary points before finishing.");
       return;
     }
 
-    const boundaryData = {
-      points: points,
-      areaSquareMeters: areaSquareMeters,
-      areaHectares: areaHectares,
-      areaSquareKm: areaSquareKm,
-      createdAt: new Date().toISOString(),
-      region: "Wayanad, Kerala, India"
+    if (!projectName.trim()) {
+      setSearchError("Enter a project name before saving.");
+      return;
+    }
+
+    // GeoJSON uses [longitude, latitude], while Leaflet points are [latitude, longitude].
+    const closedRing = points.map(([latitude, longitude]) => [longitude, latitude]);
+    const firstPoint = closedRing[0];
+    const lastPoint = closedRing[closedRing.length - 1];
+    if (firstPoint[0] !== lastPoint[0] || firstPoint[1] !== lastPoint[1]) {
+      closedRing.push(firstPoint);
+    }
+
+    const projectPayload = {
+      name: projectName.trim(),
+      description: "Development boundary created in ECOSPECTIVE Map Explorer.",
+      region: "Wayanad",
+      boundary: {
+        type: "Polygon",
+        coordinates: [closedRing]
+      }
     };
 
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(boundaryData)
-    );
+    setSavingProject(true);
+    setSearchError("");
 
+    try {
+      const savedProject = await createProject(projectPayload);
+      setSavedProjects((previous) => [savedProject, ...previous]);
+      setSelectedProjectId(String(savedProject.id));
+
+      const boundaryData = {
+        points,
+        areaSquareMeters,
+        areaHectares,
+        areaSquareKm,
+        createdAt: new Date().toISOString(),
+        region: "Wayanad, Kerala, India",
+        projectId: savedProject.id
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(boundaryData));
+
+      setBoundaryFinished(true);
+      setDrawing(false);
+    } catch (error) {
+      setSearchError("Project was not saved to the database. " + error.message);
+    } finally {
+      setSavingProject(false);
+    }
+  }
+
+  function loadSelectedProject(projectId) {
+    setSelectedProjectId(projectId);
+    const project = savedProjects.find((item) => String(item.id) === projectId);
+    if (!project || !project.boundary) return;
+
+    const geometry = project.boundary;
+    const ring = geometry.type === "Polygon"
+      ? geometry.coordinates[0]
+      : geometry.coordinates[0][0];
+
+    // Remove GeoJSON closing coordinate; Leaflet closes the polygon visually.
+    const openRing = ring.slice(0, -1);
+    const restoredPoints = openRing.map(([longitude, latitude]) => [latitude, longitude]);
+    setPoints(restoredPoints);
     setBoundaryFinished(true);
     setDrawing(false);
     setSearchError("");
@@ -462,6 +536,31 @@ export default function MapExplorer() {
             Start drawing, then click on the map to add boundary points.
           </p>
 
+          <label className="panel-description" htmlFor="ecospective-project-name">Project name</label>
+          <input
+            id="ecospective-project-name"
+            className="map-project-name-input"
+            type="text"
+            value={projectName}
+            onChange={(event) => setProjectName(event.target.value)}
+            maxLength={150}
+            placeholder="Enter project name"
+          />
+
+          <label className="panel-description" htmlFor="ecospective-saved-projects">Saved database projects</label>
+          <select
+            id="ecospective-saved-projects"
+            className="map-project-name-input"
+            value={selectedProjectId}
+            onChange={(event) => loadSelectedProject(event.target.value)}
+            disabled={loadingProjects || savedProjects.length === 0}
+          >
+            <option value="">{loadingProjects ? "Loading projects..." : savedProjects.length === 0 ? "No saved projects yet" : "Select a saved project"}</option>
+            {savedProjects.map((project) => (
+              <option key={project.id} value={String(project.id)}>{project.name}</option>
+            ))}
+          </select>
+
           <div className="boundary-count">
             <span>Points added</span>
             <strong>{points.length}</strong>
@@ -502,7 +601,7 @@ export default function MapExplorer() {
             type="button"
             className="secondary-map-button"
             onClick={finishBoundary}
-            disabled={points.length < 3 || !drawing}
+            disabled={points.length < 3 || !drawing || savingProject}
             style={{
               width: "100%",
               justifyContent: "center",
@@ -512,12 +611,8 @@ export default function MapExplorer() {
               border: "1px solid #367b5d"
             }}
           >
-            {boundaryFinished ? (
-              <Check size={16} />
-            ) : (
-              <Save size={16} />
-            )}
-            {boundaryFinished ? "Boundary Saved" : "Finish & Save Boundary"}
+            {savingProject ? <Save size={16} /> : boundaryFinished ? <Check size={16} /> : <Save size={16} />}
+            {savingProject ? "Saving to database..." : boundaryFinished ? "Boundary Saved" : "Save Project to Database"}
           </button>
 
           <label className="boundary-toggle">
