@@ -561,3 +561,340 @@ nav {
     gap: 8px;
   }
 }
+
+/* =========================================
+   INTERACTIVE DASHBOARD ENHANCEMENTS
+========================================= */
+
+.welcome-content {
+  min-width: 0;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 17px;
+  background: #192D23;
+  color: #B9D9C5;
+  border: 1px solid #365747;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: 0.2s;
+}
+
+.secondary-button:hover {
+  background: #254333;
+  border-color: #5BC994;
+  transform: translateY(-2px);
+}
+
+.text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  color: #70CDA0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.text-action:hover,
+.panel-link:hover,
+.focus-link:hover {
+  color: #A0E8BC;
+}
+
+/* Metric selector */
+
+.metric-switch {
+  display: flex;
+  gap: 8px;
+  margin-top: 22px;
+  flex-wrap: wrap;
+}
+
+.metric-button {
+  padding: 8px 12px;
+  background: #1A2B22;
+  color: #91A69A;
+  border: 1px solid #30483A;
+  border-radius: 7px;
+  font-size: 10px;
+  transition: 0.2s;
+}
+
+.metric-button:hover {
+  border-color: #5BC994;
+  color: #DDEDE3;
+}
+
+.metric-button.active {
+  background: #1D4935;
+  color: #8AE0AE;
+  border-color: #397D59;
+}
+
+/* District summary */
+
+.summary-stat {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 0;
+  border-bottom: 1px solid #293D32;
+}
+
+.summary-icon {
+  width: 39px;
+  height: 39px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #1D3B2C;
+  color: #70CDA0;
+  border-radius: 9px;
+}
+
+.summary-stat > div:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.summary-stat span {
+  color: #8FA296;
+  font-size: 10px;
+}
+
+.summary-stat strong {
+  color: #E5EFE8;
+  font-size: 16px;
+}
+
+.panel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 19px;
+  background: transparent;
+  border: none;
+  color: #70CDA0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Latest assessment */
+
+.latest-assessment {
+  background: linear-gradient(
+    120deg,
+    #172B21,
+    #13221B
+  );
+  border: 1px solid #345443;
+  border-radius: 13px;
+  padding: 23px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.assessment-main {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+}
+
+.assessment-icon,
+.empty-assessment-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #1D4935;
+  color: #7DDAA6;
+  border-radius: 11px;
+}
+
+.assessment-label {
+  color: #75C99C;
+  font-size: 9px;
+  letter-spacing: 1.3px;
+}
+
+.assessment-main h3 {
+  color: #E8F0EB;
+  font-size: 15px;
+  margin: 5px 0;
+}
+
+.assessment-main p {
+  color: #8FA296;
+  font-size: 10px;
+}
+
+.assessment-score {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 130px;
+}
+
+.assessment-score > span:first-child {
+  color: #9AAC9F;
+  font-size: 10px;
+}
+
+.assessment-score strong {
+  font-size: 25px;
+  color: #78D7A3;
+}
+
+.assessment-score strong small {
+  font-size: 12px;
+  color: #8FA296;
+  margin-left: 3px;
+}
+
+.assessment-category {
+  color: #D8BD7C;
+  font-size: 10px;
+}
+
+.assessment-score .score-unavailable {
+  font-size: 17px;
+  color: #AAB9AE;
+}
+
+.assessment-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  background: #1D4935;
+  color: #8AE0AE;
+  border: 1px solid #397D59;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.assessment-button:hover {
+  background: #285C41;
+}
+
+.empty-assessment {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+}
+
+.empty-assessment h3 {
+  color: #E5EFE8;
+  font-size: 14px;
+  margin-bottom: 5px;
+}
+
+.empty-assessment p {
+  color: #91A397;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.empty-assessment .primary-button {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* Interactive research cards */
+
+.focus-card {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    transform 0.2s,
+    border-color 0.2s,
+    background 0.2s;
+}
+
+.focus-card:hover {
+  transform: translateY(-4px);
+  background: #1A3024;
+  border-color: #4A8865;
+}
+
+.focus-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 17px;
+  color: #70CDA0;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* Responsive */
+
+@media (max-width: 1100px) {
+  .latest-assessment {
+    flex-wrap: wrap;
+  }
+
+  .assessment-button {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 750px) {
+  .hero-actions {
+    align-items: stretch;
+  }
+
+  .hero-actions button {
+    justify-content: center;
+  }
+
+  .latest-assessment {
+    padding: 17px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .assessment-score {
+    padding-left: 63px;
+  }
+
+  .assessment-button {
+    margin-left: 0;
+  }
+
+  .empty-assessment {
+    flex-wrap: wrap;
+  }
+
+  .empty-assessment .primary-button {
+    margin-left: 0;
+  }
+
+  .text-action {
+    font-size: 10px;
+  }
+}

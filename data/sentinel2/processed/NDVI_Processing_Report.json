@@ -1,0 +1,311 @@
+{
+    "study_region": "Wayanad, Kerala, India",
+    "method": "Sentinel-2 L2A district-wide NDVI comparison",
+    "dates": [
+        "2023-12-27",
+        "2025-12-13"
+    ],
+    "source_tiles": [
+        "T43PEN",
+        "T43PEP",
+        "T43PFN",
+        "T43PFP"
+    ],
+    "target_crs": "EPSG:32643",
+    "resolution_metres": 10,
+    "scl_original_resolution_metres": 20,
+    "scl_resampling": "nearest",
+    "cloud_mask_classes_excluded": [
+        0,
+        1,
+        2,
+        3,
+        7,
+        8,
+        9,
+        10,
+        11
+    ],
+    "boundary_area_km2": 2121.9512,
+    "common_grid": {
+        "bounds": [
+            584120.0,
+            1265160.0,
+            656500.0,
+            1323560.0
+        ],
+        "width": 7238,
+        "height": 5840,
+        "transform": [
+            10.0,
+            0.0,
+            584120.0,
+            0.0,
+            -10.0,
+            1323560.0,
+            0.0,
+            0.0,
+            1.0
+        ]
+    },
+    "comparison": {
+        "definition": "NDVI 2025-12-13 minus NDVI 2023-12-27",
+        "valid_pixels": 21030050,
+        "valid_area_km2": 2103.005,
+        "valid_coverage_of_district_percent": 99.11,
+        "change_statistics": {
+            "valid_pixels": 21030050,
+            "mean": -0.01939529739320278,
+            "median": -0.018093496561050415,
+            "minimum": -0.5682588219642639,
+            "maximum": 0.5192973017692566,
+            "percentiles": {
+                "5": -0.10001944154500961,
+                "25": -0.04406309127807617,
+                "50": -0.018093496561050415,
+                "75": 0.007372021675109863,
+                "95": 0.05583891570568089
+            },
+            "valid_area_km2": 2103.005,
+            "valid_coverage_of_district_percent": 99.11
+        }
+    },
+    "date_statistics": {
+        "2023-12-27": {
+            "valid_pixels": 21131231,
+            "mean": 0.4553651511669159,
+            "median": 0.46936917304992676,
+            "minimum": -0.21647509932518005,
+            "maximum": 0.784625232219696,
+            "percentiles": {
+                "5": 0.2936139702796936,
+                "25": 0.41773268580436707,
+                "50": 0.46936917304992676,
+                "75": 0.5108571648597717,
+                "95": 0.5656798481941223
+            },
+            "date": "2023-12-27",
+            "total_boundary_pixels": 21210105,
+            "valid_area_km2": 2113.1231,
+            "district_boundary_area_km2": 2121.9512,
+            "rasterized_boundary_area_km2": 2121.0105,
+            "valid_coverage_of_district_percent": 99.58,
+            "valid_percentage_of_rasterized_boundary": 99.63,
+            "masked_boundary_pixels": 78874,
+            "scl_class_pixel_counts": {
+                "2": 50346,
+                "4": 20517585,
+                "5": 493615,
+                "6": 120031,
+                "7": 28528
+            },
+            "scl_invalid_classes": [
+                0,
+                1,
+                2,
+                3,
+                7,
+                8,
+                9,
+                10,
+                11
+            ],
+            "resolution_metres": 10,
+            "crs": "EPSG:32643",
+            "dimensions": {
+                "width": 7238,
+                "height": 5840
+            },
+            "source_tiles": [
+                {
+                    "tile": "T43PEN",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                },
+                {
+                    "tile": "T43PEP",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                },
+                {
+                    "tile": "T43PFN",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                },
+                {
+                    "tile": "T43PFP",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                }
+            ]
+        },
+        "2025-12-13": {
+            "valid_pixels": 21042010,
+            "mean": 0.43750059604644775,
+            "median": 0.4463818669319153,
+            "minimum": -0.41579800844192505,
+            "maximum": 0.8039066791534424,
+            "percentiles": {
+                "5": 0.2990115284919739,
+                "25": 0.3996901512145996,
+                "50": 0.4463818669319153,
+                "75": 0.48666128516197205,
+                "95": 0.5450104475021362
+            },
+            "date": "2025-12-13",
+            "total_boundary_pixels": 21210105,
+            "valid_area_km2": 2104.201,
+            "district_boundary_area_km2": 2121.9512,
+            "rasterized_boundary_area_km2": 2121.0105,
+            "valid_coverage_of_district_percent": 99.16,
+            "valid_percentage_of_rasterized_boundary": 99.21,
+            "masked_boundary_pixels": 168095,
+            "scl_class_pixel_counts": {
+                "2": 72045,
+                "3": 2356,
+                "4": 20558430,
+                "5": 416571,
+                "6": 67009,
+                "7": 92496,
+                "8": 1126,
+                "9": 72
+            },
+            "scl_invalid_classes": [
+                0,
+                1,
+                2,
+                3,
+                7,
+                8,
+                9,
+                10,
+                11
+            ],
+            "resolution_metres": 10,
+            "crs": "EPSG:32643",
+            "dimensions": {
+                "width": 7238,
+                "height": 5840
+            },
+            "source_tiles": [
+                {
+                    "tile": "T43PEN",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                },
+                {
+                    "tile": "T43PEP",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                },
+                {
+                    "tile": "T43PFN",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                },
+                {
+                    "tile": "T43PFP",
+                    "red_dimensions": [
+                        10980,
+                        10980
+                    ],
+                    "red_resolution": [
+                        10.0,
+                        10.0
+                    ],
+                    "scl_dimensions": [
+                        5490,
+                        5490
+                    ],
+                    "crs": "EPSG:32643"
+                }
+            ]
+        }
+    },
+    "limitations": [
+        "NDVI change is not proof of development-caused vegetation loss.",
+        "Only two acquisition dates are used in this pilot comparison.",
+        "Seasonal, atmospheric and land-management differences may affect NDVI.",
+        "Cloud, shadow, invalid and uncertain SCL classes are excluded.",
+        "SCL is originally 20m; nearest-neighbour resampling does not create new 10m classification detail.",
+        "This comparison is not a trained ML prediction.",
+        "Valid area is estimated from valid 10m pixels and compared with the geodesic district boundary area."
+    ]
+}

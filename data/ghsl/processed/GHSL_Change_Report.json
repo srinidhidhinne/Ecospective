@@ -1,0 +1,60 @@
+{
+    "analysis": "GHSL built-up surface change",
+    "period": "2015-2020",
+    "boundary": "Wayanad district",
+    "source_product": "GHS-BUILT-S R2023A",
+    "source_resolution": "3 arc-seconds",
+    "source_crs": "EPSG:4326",
+    "measurement_unit": "square metres of built-up surface per cell",
+    "common_valid_cells": 253389,
+    "2015": {
+        "year": 2015,
+        "valid_cells": 253389,
+        "built_up_cells": 108173,
+        "zero_built_up_cells": 145216,
+        "total_built_up_m2": 19254083,
+        "total_built_up_hectares": 1925.4083,
+        "mean_built_up_m2_per_valid_cell": 75.9863,
+        "maximum_built_up_m2_per_cell": 4346,
+        "nonzero_percentiles_m2": {
+            "25": 15.0,
+            "50": 62.0,
+            "75": 199.0,
+            "90": 481.0,
+            "95": 761.0,
+            "99": 1550.28
+        }
+    },
+    "2020": {
+        "year": 2020,
+        "valid_cells": 253389,
+        "built_up_cells": 118391,
+        "zero_built_up_cells": 134998,
+        "total_built_up_m2": 28143818,
+        "total_built_up_hectares": 2814.3818,
+        "mean_built_up_m2_per_valid_cell": 111.0696,
+        "maximum_built_up_m2_per_cell": 5137,
+        "nonzero_percentiles_m2": {
+            "25": 34.0,
+            "50": 121.0,
+            "75": 306.0,
+            "90": 609.0,
+            "95": 876.0,
+            "99": 1585.0
+        }
+    },
+    "change": {
+        "total_change_m2": 8889735,
+        "total_change_hectares": 888.9735,
+        "increased_cells": 106177,
+        "decreased_cells": 0,
+        "unchanged_cells": 147212,
+        "mean_change_m2_per_cell": 35.0834
+    },
+    "limitations": [
+        "GHSL built-up surface is an estimate, not a verified construction record.",
+        "Built-up change does not identify road construction specifically.",
+        "Built-up change does not establish vegetation loss or causation.",
+        "The 2015 and 2020 estimates are spatial-temporal model outputs."
+    ]
+}

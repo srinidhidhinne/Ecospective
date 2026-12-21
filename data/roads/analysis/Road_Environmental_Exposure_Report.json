@@ -1,0 +1,276 @@
+{
+    "project": "ECOSPECTIVE",
+    "study_area": "Wayanad, Kerala, India",
+    "analysis_type": "Road environmental spatial exposure",
+    "road_data": "OpenStreetMap current mapped road network",
+    "boundary_data": "Wayanad district boundary GeoJSON",
+    "analysis_crs": "EPSG:32643",
+    "boundary_clipped": true,
+    "buffer_zone_areas_km2": {
+        "0_50m": 515.772250218558,
+        "50_100m": 368.1680537921364,
+        "100_250m": 496.9153503071781
+    },
+    "road_network": {
+        "line_features": 12435,
+        "total_road_length_km": 5811.334241448816,
+        "road_classes": {
+            "construction": {
+                "features": 3,
+                "length_km": 6.768361896699884
+            },
+            "corridor": {
+                "features": 3,
+                "length_km": 0.13262141425076943
+            },
+            "living_street": {
+                "features": 377,
+                "length_km": 59.2202580387294
+            },
+            "primary": {
+                "features": 126,
+                "length_km": 180.61195683881294
+            },
+            "primary_link": {
+                "features": 2,
+                "length_km": 0.08958287940025256
+            },
+            "residential": {
+                "features": 5789,
+                "length_km": 2218.1906196059194
+            },
+            "road": {
+                "features": 31,
+                "length_km": 9.031492640517477
+            },
+            "secondary": {
+                "features": 553,
+                "length_km": 702.6440309055012
+            },
+            "service": {
+                "features": 864,
+                "length_km": 139.2713524168094
+            },
+            "tertiary": {
+                "features": 426,
+                "length_km": 499.88775405584784
+            },
+            "track": {
+                "features": 954,
+                "length_km": 458.59691608994774
+            },
+            "trunk": {
+                "features": 83,
+                "length_km": 64.91454266049665
+            },
+            "trunk_link": {
+                "features": 2,
+                "length_km": 0.09530911026239003
+            },
+            "unclassified": {
+                "features": 3222,
+                "length_km": 1471.8794428956212
+            }
+        },
+        "analysis_crs": "EPSG:32643"
+    },
+    "tree_cover": {
+        "0_50m": {
+            "zone_pixels": 6161416,
+            "valid_pixels": 6161415,
+            "valid_pixel_coverage_percent": 99.99998376996457,
+            "mean": 0.8882545828819275,
+            "raster_resolution": [
+                8.333333333333397e-05,
+                8.333333328070734e-05
+            ],
+            "raster_crs": "EPSG:4326",
+            "raster_nodata": -3.4028234663852886e+38,
+            "tree_cover_pixels": 5472905,
+            "tree_cover_percent": 88.8254564901082,
+            "interpretation": "Percentage of valid pixels with tree-cover value above 0.5 in the binary tree-cover raster."
+        },
+        "50_100m": {
+            "zone_pixels": 4397801,
+            "valid_pixels": 4397801,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 0.9024285078048706,
+            "raster_resolution": [
+                8.333333333333397e-05,
+                8.333333328070734e-05
+            ],
+            "raster_crs": "EPSG:4326",
+            "raster_nodata": -3.4028234663852886e+38,
+            "tree_cover_pixels": 3968701,
+            "tree_cover_percent": 90.24285091571902,
+            "interpretation": "Percentage of valid pixels with tree-cover value above 0.5 in the binary tree-cover raster."
+        },
+        "100_250m": {
+            "zone_pixels": 5936352,
+            "valid_pixels": 5936352,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 0.8779314160346985,
+            "raster_resolution": [
+                8.333333333333397e-05,
+                8.333333328070734e-05
+            ],
+            "raster_crs": "EPSG:4326",
+            "raster_nodata": -3.4028234663852886e+38,
+            "tree_cover_pixels": 5211710,
+            "tree_cover_percent": 87.79314299421597,
+            "interpretation": "Percentage of valid pixels with tree-cover value above 0.5 in the binary tree-cover raster."
+        }
+    },
+    "slope": {
+        "0_50m": {
+            "zone_pixels": 63591,
+            "valid_pixels": 63591,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 6.101322650909424,
+            "raster_resolution": [
+                90.0,
+                90.0
+            ],
+            "raster_crs": "EPSG:32643",
+            "raster_nodata": -9999.0,
+            "median": 5.10172700881958,
+            "p90": 10.371439933776855,
+            "above_15_degrees_percent": 3.1891305373401897,
+            "above_30_degrees_percent": 0.7280904530515324
+        },
+        "50_100m": {
+            "zone_pixels": 45591,
+            "valid_pixels": 45591,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 6.380061149597168,
+            "raster_resolution": [
+                90.0,
+                90.0
+            ],
+            "raster_crs": "EPSG:32643",
+            "raster_nodata": -9999.0,
+            "median": 5.321347713470459,
+            "p90": 10.705421447753906,
+            "above_15_degrees_percent": 3.9371805838871707,
+            "above_30_degrees_percent": 0.8378846702199996
+        },
+        "100_250m": {
+            "zone_pixels": 61301,
+            "valid_pixels": 61301,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 7.2295355796813965,
+            "raster_resolution": [
+                90.0,
+                90.0
+            ],
+            "raster_crs": "EPSG:32643",
+            "raster_nodata": -9999.0,
+            "median": 5.724865436553955,
+            "p90": 13.067643165588379,
+            "above_15_degrees_percent": 7.316356992544983,
+            "above_30_degrees_percent": 1.394757018645699
+        }
+    },
+    "ghsl_built_up_change_2015_2020": {
+        "0_50m": {
+            "zone_pixels": 61681,
+            "valid_pixels": 61681,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 80.21155623287561,
+            "raster_resolution": [
+                0.0008333333300326821,
+                0.0008333333299795073
+            ],
+            "raster_crs": "EPSG:4326",
+            "raster_nodata": -9999.0,
+            "net_change_hectares": 494.7529,
+            "positive_change_hectares": 494.7529,
+            "negative_change_hectares": 0.0,
+            "positive_change_pixels": 45126,
+            "negative_change_pixels": 0,
+            "interpretation": "Sum of signed GHSL built-up surface changes within valid raster pixels, converted from square metres to hectares."
+        },
+        "50_100m": {
+            "zone_pixels": 43889,
+            "valid_pixels": 43889,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 54.24334115609834,
+            "raster_resolution": [
+                0.0008333333300326821,
+                0.0008333333299795073
+            ],
+            "raster_crs": "EPSG:4326",
+            "raster_nodata": -9999.0,
+            "net_change_hectares": 238.0686,
+            "positive_change_hectares": 238.0686,
+            "negative_change_hectares": 0.0,
+            "positive_change_pixels": 30590,
+            "negative_change_pixels": 0,
+            "interpretation": "Sum of signed GHSL built-up surface changes within valid raster pixels, converted from square metres to hectares."
+        },
+        "100_250m": {
+            "zone_pixels": 59363,
+            "valid_pixels": 59363,
+            "valid_pixel_coverage_percent": 100.0,
+            "mean": 23.998517595135016,
+            "raster_resolution": [
+                0.0008333333300326821,
+                0.0008333333299795073
+            ],
+            "raster_crs": "EPSG:4326",
+            "raster_nodata": -9999.0,
+            "net_change_hectares": 142.4624,
+            "positive_change_hectares": 142.4624,
+            "negative_change_hectares": 0.0,
+            "positive_change_pixels": 27223,
+            "negative_change_pixels": 0,
+            "interpretation": "Sum of signed GHSL built-up surface changes within valid raster pixels, converted from square metres to hectares."
+        }
+    },
+    "rivers": {
+        "river_features": 341,
+        "roads_intersecting_rivers": 1037,
+        "road_features_intersecting_rivers": 1037,
+        "intersection_count_unit": "Road line features intersecting the dissolved river network; not a count of unique crossing locations.",
+        "road_length_within_30m_of_rivers_km": 145.16984859258272,
+        "river_buffer_distance_m": 30
+    },
+    "methodology": {
+        "distance_zones": [
+            "0-50 metres",
+            "50-100 metres",
+            "100-250 metres"
+        ],
+        "buffer_method": "Individual road-segment buffers dissolved in batches; non-overlapping distance bands.",
+        "boundary_clipping": "All distance bands intersected with the Wayanad district boundary in EPSG:32643 before area and raster calculations.",
+        "zone_validation": "Checked that clipped zones are valid, inside the district boundary and non-overlapping.",
+        "buffer_distances_metres": [
+            50,
+            100,
+            250
+        ],
+        "buffer_batch_size": 300,
+        "raster_sampling": "Pixel-centre inclusion using all_touched=False; each pixel is assigned to at most one distance band.",
+        "raster_window": "Calculated from the combined bounds of all three transformed distance zones and expanded to integer pixel boundaries.",
+        "raster_coverage": "Valid pixel coverage is reported as the number of valid pixels divided by the number of pixels assigned to each zone.",
+        "tree_cover_encoding": "Binary tree-cover raster: values above 0.5 represent tree-cover pixels.",
+        "ghsl_measurement": "Signed GHSL built-up surface change in square metres per cell, summed within each zone and converted to hectares.",
+        "river_intersection_count": "Counts road line features intersecting the dissolved river network, not unique crossing points.",
+        "analysis_crs": "EPSG:32643"
+    },
+    "limitations": [
+        "Current OSM road locations do not establish construction dates.",
+        "Spatial proximity does not prove environmental causation.",
+        "Tree cover represents the supplied binary raster derived from ESA WorldCover 2021 classification.",
+        "Tree-cover percentages are pixel-based, not exact area-weighted estimates.",
+        "Slope raster has approximately 90 metre resolution.",
+        "GHSL built-up change is not road-specific.",
+        "GHSL change values are estimated built-up surface changes.",
+        "Buffer zones measure proximity, not direct construction footprints.",
+        "Raster statistics depend on resolution, alignment and valid pixel coverage.",
+        "Raster percentages use pixel counts and may not represent exact ground-area proportions where pixel ground areas differ.",
+        "Road-river proximity does not establish pollution or ecological damage.",
+        "The river intersection count represents road features, not unique crossing locations.",
+        "Road network and river proximity measurements use the supplied clipped road dataset."
+    ]
+}

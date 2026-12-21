@@ -1,4 +1,3 @@
-
 .reports-page {
   min-height: 100vh;
   padding: 32px;
@@ -77,6 +76,15 @@
 
 .reports-secondary-button:hover {
   border-color: #94a3b8;
+}
+
+.reports-refresh-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #94a3b8;
+  font-size: 11px;
+  margin: 10px 0 0;
 }
 
 .reports-empty {
@@ -186,11 +194,19 @@
   overflow-wrap: anywhere;
 }
 
-.reports-title-block p {
+.reports-title-block > p {
   color: #047857;
   font-size: 14px;
   font-weight: 700;
   margin: 8px 0 0;
+}
+
+.reports-title-block .reports-project-description {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.65;
+  margin-top: 12px;
 }
 
 .reports-meta-grid {
@@ -225,7 +241,7 @@
 
 .reports-section {
   margin-top: 28px;
-  page-break-inside: avoid;
+  page-break-inside: auto;
 }
 
 .reports-section h3 {
@@ -236,10 +252,15 @@
   border-bottom: 1px solid #e2e8f0;
 }
 
-.reports-section > p {
+.reports-section > p,
+.reports-section-intro {
   color: #475569;
   font-size: 13px;
   line-height: 1.7;
+}
+
+.reports-section-intro {
+  margin: -4px 0 14px;
 }
 
 .reports-findings-grid {
@@ -249,11 +270,13 @@
 }
 
 .reports-finding-card {
+  min-width: 0;
   padding: 17px;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   background: #ffffff;
   page-break-inside: avoid;
+  break-inside: avoid;
 }
 
 .reports-finding-title {
@@ -273,6 +296,7 @@
   font-size: 25px;
   font-weight: 800;
   margin-top: 15px;
+  overflow-wrap: anywhere;
 }
 
 .reports-finding-card p,
@@ -329,6 +353,26 @@
   font-size: 12px;
   line-height: 1.7;
   margin-bottom: 7px;
+  overflow-wrap: anywhere;
+}
+
+.reports-quality-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 9px;
+  break-inside: avoid;
+}
+
+.reports-quality-note p {
+  margin: 0;
+  color: #1e40af;
+  font-size: 12px;
+  line-height: 1.65;
 }
 
 .reports-disclaimer {
@@ -342,6 +386,7 @@
   border: 1px solid #fde68a;
   border-radius: 9px;
   page-break-inside: avoid;
+  break-inside: avoid;
 }
 
 .reports-disclaimer p {
@@ -393,6 +438,7 @@
     margin: 14mm;
   }
 
+  html,
   body {
     background: #ffffff !important;
   }
@@ -421,10 +467,11 @@
   .reports-document-header,
   .reports-title-block,
   .reports-meta-grid,
-  .reports-section,
   .reports-finding-card,
-  .reports-disclaimer {
+  .reports-disclaimer,
+  .reports-quality-note {
     break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .reports-document {
@@ -432,3 +479,472 @@
     -webkit-print-color-adjust: exact;
   }
 }
+
+/* ==========================================================
+   DISTRICT-WIDE ROAD ENVIRONMENTAL EXPOSURE REPORT
+   ========================================================== */
+
+.reports-road-section {
+  border-top: 2px solid #d1fae5;
+  padding-top: 22px;
+}
+
+.reports-road-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.reports-road-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.reports-road-status {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  color: #047857;
+  background: #d1fae5;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.reports-road-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 24px;
+}
+
+.reports-road-overview > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.reports-road-overview span {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.reports-road-overview strong {
+  color: #047857;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+.reports-road-subheading {
+  margin: 22px 0 12px;
+  color: #1e293b;
+  font-size: 14px;
+}
+
+.reports-road-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.reports-road-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  background: #ffffff;
+}
+
+.reports-road-table th {
+  padding: 12px 10px;
+  color: #334155;
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+  font-size: 11px;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.reports-road-table td {
+  padding: 13px 10px;
+  color: #475569;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.reports-road-table td:first-child {
+  color: #047857;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.reports-road-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.reports-road-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.reports-road-detail-grid .reports-finding-card {
+  padding: 15px;
+}
+
+.reports-road-detail-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 11px;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.reports-road-detail-item svg {
+  flex-shrink: 0;
+  color: #047857;
+  margin-top: 1px;
+}
+
+.reports-road-river-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 17px;
+  padding: 16px;
+  color: #0369a1;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 9px;
+  break-inside: avoid;
+}
+
+.reports-road-river-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.reports-road-river-note strong {
+  color: #075985;
+  font-size: 12px;
+}
+
+.reports-road-river-note p {
+  margin: 6px 0 0;
+  color: #475569;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.reports-road-method {
+  margin-top: 22px;
+}
+
+.reports-road-method h4 {
+  margin: 0 0 12px;
+  color: #1e293b;
+  font-size: 14px;
+}
+
+.reports-road-section .reports-quality-note {
+  margin-top: 18px;
+}
+
+.reports-road-section .reports-quality-note > div {
+  min-width: 0;
+}
+
+.reports-road-section .reports-quality-note strong {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 12px;
+}
+
+.reports-road-section .reports-quality-note .reports-source-list {
+  margin-bottom: 10px;
+}
+
+.reports-road-section .reports-quality-note > div > p {
+  margin-top: 8px;
+}
+
+.reports-loading {
+  padding: 24px;
+  margin-top: 20px;
+  color: #94a3b8;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+}
+
+/* ==========================================================
+   RESPONSIVE
+   ========================================================== */
+
+@media (max-width: 900px) {
+  .reports-road-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reports-road-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .reports-road-heading {
+    flex-direction: column;
+  }
+
+  .reports-road-overview {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .reports-road-overview strong {
+    font-size: 16px;
+  }
+}
+
+/* ==========================================================
+   PRINT
+   ========================================================== */
+
+@media print {
+  .reports-road-section {
+    break-before: auto;
+    page-break-before: auto;
+  }
+
+  .reports-road-overview,
+  .reports-road-detail-grid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .reports-road-table-wrapper {
+    overflow: visible;
+  }
+
+  .reports-road-table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .reports-road-table th,
+  .reports-road-table td {
+    padding: 8px 5px;
+    font-size: 9px;
+    overflow-wrap: anywhere;
+  }
+
+  .reports-road-river-note,
+  .reports-road-method,
+  .reports-road-section .reports-quality-note {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+
+/* Environmental sensitivity report section */
+
+.reports-sensitivity-card {
+  border: 1px solid #dce5df;
+  border-radius: 12px;
+  padding: 22px;
+  background: #fbfcfb;
+}
+
+.reports-sensitivity-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.reports-sensitivity-label {
+  display: block;
+  color: #64736a;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.reports-sensitivity-score {
+  font-size: 34px;
+  font-weight: 750;
+  color: #203b2d;
+  letter-spacing: -1px;
+}
+
+.reports-sensitivity-category {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 20px;
+  padding: 7px 13px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.reports-sensitivity-category.low {
+  color: #23613b;
+  background: #e4f2e8;
+}
+
+.reports-sensitivity-category.moderate {
+  color: #805719;
+  background: #f8efd9;
+}
+
+.reports-sensitivity-category.high {
+  color: #8b3333;
+  background: #f7e5e5;
+}
+
+.reports-sensitivity-track {
+  height: 9px;
+  width: 100%;
+  margin: 16px 0 22px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #e8ece9;
+}
+
+.reports-sensitivity-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+
+.reports-sensitivity-fill.low {
+  background: #57966c;
+}
+
+.reports-sensitivity-fill.moderate {
+  background: #c7963e;
+}
+
+.reports-sensitivity-fill.high {
+  background: #bd5c5c;
+}
+
+.reports-sensitivity-indicators {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.reports-sensitivity-indicator {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px;
+  background: #f0f4f1;
+  border-radius: 9px;
+}
+
+.reports-sensitivity-indicator > svg {
+  flex-shrink: 0;
+  color: #426a50;
+}
+
+.reports-sensitivity-indicator strong,
+.reports-sensitivity-indicator span,
+.reports-sensitivity-indicator small {
+  display: block;
+}
+
+.reports-sensitivity-indicator strong {
+  color: #263d2e;
+  font-size: 19px;
+  margin-bottom: 4px;
+}
+
+.reports-sensitivity-indicator span {
+  font-size: 13px;
+  color: #435349;
+}
+
+.reports-sensitivity-indicator small {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #68766d;
+}
+
+.reports-sensitivity-recommendations,
+.reports-sensitivity-limitations {
+  margin-top: 20px;
+}
+
+.reports-sensitivity-recommendations h4 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.reports-sensitivity-limitations {
+  padding: 13px;
+  border-radius: 8px;
+  background: #f5f5f1;
+  font-size: 13px;
+}
+
+.reports-sensitivity-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 13px;
+  border-radius: 8px;
+  background: #edf2f5;
+  color: #425665;
+}
+
+.reports-sensitivity-disclaimer svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.reports-sensitivity-disclaimer p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 600px) {
+  .reports-sensitivity-indicators {
+    grid-template-columns: 1fr;
+  }
+
+  .reports-sensitivity-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media print {
+  .reports-sensitivity-card {
+    break-inside: avoid;
+    background: white;
+  }
+
+  .reports-sensitivity-indicator {
+    background: #f4f4f4 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
+

@@ -1,6 +1,8 @@
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -11,9 +13,21 @@ load_dotenv()
 from app.db import Base, check_database_connection, engine
 from app import models
 from app.routers.projects import router as projects_router
+from app.routers.water import router as water_router
+from app.routers.analysis import router as analysis_router
+
 
 APP_NAME = "ECOSPECTIVE API"
 APP_VERSION = "0.3.0"
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ROAD_REPORT_FILE = (
+    PROJECT_ROOT
+    / "data"
+    / "roads"
+    / "analysis"
+    / "Road_Environmental_Exposure_Report.json"
+)
 
 origins = [
     origin.strip()
@@ -27,7 +41,6 @@ origins = [
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Create the initial database tables after the PostGIS service is available.
     Base.metadata.create_all(bind=engine)
     yield
 
@@ -35,7 +48,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
-    description="Backend for the ECOSPECTIVE geospatial environmental intelligence platform.",
+    description=(
+        "Backend for the ECOSPECTIVE geospatial "
+        "environmental intelligence platform."
+    ),
     lifespan=lifespan,
 )
 
@@ -48,6 +64,8 @@ app.add_middleware(
 )
 
 app.include_router(projects_router)
+app.include_router(analysis_router)
+app.include_router(water_router)
 
 
 @app.get("/", tags=["System"])
@@ -76,7 +94,10 @@ def database_health_check():
     if not result["connected"]:
         raise HTTPException(
             status_code=503,
-            detail="Database is unavailable or PostGIS is not enabled. Check the database service and DATABASE_URL.",
+            detail=(
+                "Database is unavailable or PostGIS is not enabled. "
+                "Check the database service and DATABASE_URL."
+            ),
         )
 
     return {
@@ -89,12 +110,46 @@ def database_health_check():
 async def platform_info():
     return {
         "platform": "ECOSPECTIVE",
-        "stage": "project-boundary-storage",
+        "stage": "environmental-spatial-screening",
         "pilot_region": "Wayanad",
         "capabilities": {
             "geospatial_data_api": "project_boundary_storage",
             "spatial_database": "postgresql_postgis",
-            "environmental_models": "planned",
-            "scenario_analysis": "planned",
+            "road_environmental_exposure": "available",
+            "environmental_models": "not_yet_implemented",
+            "scenario_analysis": "available_where_configured",
         },
     }
+
+
+@app.get("/api/v1/reports/road-exposure", tags=["Reports"])
+def get_road_exposure_report():
+    """
+    Return the precomputed Wayanad road environmental exposure report.
+    This endpoint reads existing analysis output; it does not rerun GIS.
+    """
+
+    if not ROAD_REPORT_FILE.exists():
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Road environmental exposure report was not found. "
+                "Run the road exposure analysis script first."
+            ),
+        )
+
+    try:
+        with ROAD_REPORT_FILE.open("r", encoding="utf-8") as file:
+            report = json.load(file)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="The road exposure report contains invalid JSON.",
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="The road exposure report could not be read.",
+        ) from exc
+
+    return report

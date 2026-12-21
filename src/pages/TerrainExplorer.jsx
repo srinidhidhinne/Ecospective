@@ -1,1223 +1,511 @@
-
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-
 import {
-  Mountain,
-  Layers,
-  Trees,
-  Waves,
-  Compass,
-  RotateCcw,
-  Info,
-  ZoomIn,
-  ZoomOut,
-  Activity,
-  Leaf
+  Activity, Compass, Info, Layers, Leaf, Mountain, RotateCcw,
+  Trees, ZoomIn, ZoomOut, Route, MapPinned
 } from "lucide-react";
-
-import {
-  loadGeoTiff,
-  loadWayanadBoundary
-} from "../utils/loadGeoTiff";
-
+import { loadGeoTiff, loadWayanadBoundary } from "../utils/loadGeoTiff";
 import "./TerrainExplorer.css";
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 const VIEW_MODES = [
   { id: "elevation", name: "Elevation", icon: Mountain },
-  { id: "slope", name: "Slope Analysis", icon: Layers },
-  { id: "aspect", name: "Aspect Analysis", icon: Compass },
-  { id: "vegetation", name: "Tree Cover", icon: Trees },
-  { id: "water", name: "Water & Hazards (Demo)", icon: Waves }
+  { id: "slope", name: "Slope", icon: Layers },
+  { id: "aspect", name: "Aspect", icon: Compass },
+  { id: "vegetation", name: "Tree cover", icon: Trees }
 ];
+const TERRAIN_WIDTH = 12;
+
+async function apiRequest(path) {
+  const response = await fetch(`${API_BASE_URL}${path}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data.detail === "string" ? data.detail : `API request failed (${response.status}).`);
+  }
+  return data;
+}
+
+function asArray(value) {
+  if (Array.isArray(value)) return value;
+  if (Array.isArray(value?.items)) return value.items;
+  if (Array.isArray(value?.projects)) return value.projects;
+  if (Array.isArray(value?.routes)) return value.routes;
+  if (Array.isArray(value?.results)) return value.results;
+  return [];
+}
+
+function projectIdOf(project) {
+  return project?.id ?? project?.project_id ?? project?.projectId;
+}
+
+function geometryOf(value) {
+  if (!value) return null;
+  if (value.type && value.coordinates) return value;
+  if (value.geometry?.type && value.geometry?.coordinates) return value.geometry;
+  if (value.boundary?.type && value.boundary?.coordinates) return value.boundary;
+  if (value.boundary_geojson?.type) return value.boundary_geojson;
+  if (typeof value.boundary_geojson === "string") {
+    try { return JSON.parse(value.boundary_geojson); } catch (error) { return null; }
+  }
+  if (value.geojson?.type) return value.geojson;
+  if (value.geometry?.geometry?.type) return value.geometry.geometry;
+  return null;
+}
+
+function routeGeometryOf(route) {
+  return geometryOf(route?.route) || geometryOf(route?.geometry) ||
+    geometryOf(route?.route_geometry) || geometryOf(route?.geojson) ||
+    (route?.type === "LineString" ? route : null);
+}
+
+function collectLines(geometry) {
+  if (!geometry) return [];
+  if (geometry.type === "LineString") return [geometry.coordinates || []];
+  if (geometry.type === "MultiLineString") return geometry.coordinates || [];
+  return [];
+}
+
+function collectRings(geometry) {
+  if (!geometry) return [];
+  if (geometry.type === "Polygon") return geometry.coordinates || [];
+  if (geometry.type === "MultiPolygon") return (geometry.coordinates || []).flat();
+  return [];
+}
 
 function pointInRing(x, y, ring) {
   let inside = false;
-
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const xi = ring[i][0];
-    const yi = ring[i][1];
-    const xj = ring[j][0];
-    const yj = ring[j][1];
-
-    const intersects =
-      yi > y !== yj > y &&
-      x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-
-    if (intersects) inside = !inside;
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
-
   return inside;
 }
 
-function pointInDistrict(x, y, polygons) {
-  for (const polygon of polygons) {
-    if (!polygon.length) continue;
-    if (!pointInRing(x, y, polygon[0])) continue;
-
-    let insideHole = false;
-
-    for (let i = 1; i < polygon.length; i++) {
-      if (pointInRing(x, y, polygon[i])) {
-        insideHole = true;
-        break;
-      }
-    }
-
-    if (!insideHole) return true;
-  }
-
-  return false;
-}
-
-function prepareBoundary(boundary, bounds) {
-  const [minLon, minLat, maxLon, maxLat] = bounds;
-  const polygons = [];
-
-  (boundary.features || []).forEach((feature) => {
-    const geometry = feature.geometry;
-    if (!geometry) return;
-
-    let sourcePolygons = [];
-
-    if (geometry.type === "Polygon") {
-      sourcePolygons = [geometry.coordinates];
-    } else if (geometry.type === "MultiPolygon") {
-      sourcePolygons = geometry.coordinates;
-    }
-
-    sourcePolygons.forEach((polygon) => {
-      const converted = polygon.map((ring) =>
-        ring.map(([longitude, latitude]) => [
-          (longitude - minLon) / (maxLon - minLon),
-          (maxLat - latitude) / (maxLat - minLat)
-        ])
-      );
-
-      polygons.push(converted);
-    });
+function pointInGeometry(longitude, latitude, geometry) {
+  if (!geometry) return false;
+  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+  return polygons.some((polygon) => {
+    if (!polygon.length || !pointInRing(longitude, latitude, polygon[0])) return false;
+    return !polygon.slice(1).some((hole) => pointInRing(longitude, latitude, hole));
   });
-
-  return polygons;
 }
 
-function sampleRaster(data, rowFraction, colFraction) {
-  if (!data) return null;
-
-  const row = Math.min(
-    data.height - 1,
-    Math.max(0, Math.round(rowFraction * (data.height - 1)))
-  );
-
-  const col = Math.min(
-    data.width - 1,
-    Math.max(0, Math.round(colFraction * (data.width - 1)))
-  );
-
-  const value = data.values[row * data.width + col];
-
-  return Number.isFinite(value) ? value : null;
+// WGS84 longitude/latitude to UTM zone 43N. Corrected slope/aspect rasters use EPSG:32643.
+function lonLatToUtm43(longitude, latitude) {
+  const a = 6378137;
+  const eccSquared = 0.00669438;
+  const k0 = 0.9996;
+  const radians = Math.PI / 180;
+  const lat = latitude * radians;
+  const lon = longitude * radians;
+  const origin = 43 * 6 - 183;
+  const lonOrigin = origin * radians;
+  const eccPrimeSquared = eccSquared / (1 - eccSquared);
+  const n = a / Math.sqrt(1 - eccSquared * Math.sin(lat) ** 2);
+  const t = Math.tan(lat) ** 2;
+  const c = eccPrimeSquared * Math.cos(lat) ** 2;
+  const aa = Math.cos(lat) * (lon - lonOrigin);
+  const m = a * ((1 - eccSquared / 4 - 3 * eccSquared ** 2 / 64 - 5 * eccSquared ** 3 / 256) * lat
+    - (3 * eccSquared / 8 + 3 * eccSquared ** 2 / 32 + 45 * eccSquared ** 3 / 1024) * Math.sin(2 * lat)
+    + (15 * eccSquared ** 2 / 256 + 45 * eccSquared ** 3 / 1024) * Math.sin(4 * lat)
+    - (35 * eccSquared ** 3 / 3072) * Math.sin(6 * lat));
+  const easting = k0 * n * (aa + (1 - t + c) * aa ** 3 / 6 + (5 - 18 * t + t ** 2 + 72 * c - 58 * eccPrimeSquared) * aa ** 5 / 120) + 500000;
+  const northing = k0 * (m + n * Math.tan(lat) * (aa ** 2 / 2 + (5 - t + 9 * c + 4 * c ** 2) * aa ** 4 / 24 + (61 - 58 * t + t ** 2 + 600 * c - 330 * eccPrimeSquared) * aa ** 6 / 720));
+  return [easting, northing];
 }
 
-function sampleRasterGeographically(data, longitude, latitude) {
-  if (!data || !data.bounds) return null;
-
-  const [minLon, minLat, maxLon, maxLat] = data.bounds;
-
-  if (
-    longitude < minLon ||
-    longitude > maxLon ||
-    latitude < minLat ||
-    latitude > maxLat
-  ) {
-    return null;
-  }
-
-  const colFraction =
-    (longitude - minLon) / (maxLon - minLon);
-
-  const rowFraction =
-    (maxLat - latitude) / (maxLat - minLat);
-
-  return sampleRaster(data, rowFraction, colFraction);
+function sampleRaster(data, longitude, latitude, projected) {
+  if (!data?.values || !data.bounds || data.width < 1 || data.height < 1) return null;
+  const [x, y] = projected ? lonLatToUtm43(longitude, latitude) : [longitude, latitude];
+  const [minX, minY, maxX, maxY] = data.bounds;
+  if (x < minX || x > maxX || y < minY || y > maxY) return null;
+  const col = Math.min(data.width - 1, Math.max(0, Math.floor(((x - minX) / (maxX - minX)) * data.width)));
+  const row = Math.min(data.height - 1, Math.max(0, Math.floor(((maxY - y) / (maxY - minY)) * data.height)));
+  const value = Number(data.values[row * data.width + col]);
+  if (!Number.isFinite(value) || (data.noData !== null && data.noData !== undefined && value === Number(data.noData))) return null;
+  return value;
 }
 
-// Estimate the area of each geographic raster cell.
-// This accounts for longitude cells becoming narrower toward the poles.
-function calculateTreeCoverStats(data) {
-  if (!data || !data.bounds || !data.values) return null;
-
-  const [minLon, minLat, maxLon, maxLat] = data.bounds;
-
-  const longitudeStep = (maxLon - minLon) / data.width;
-  const latitudeStep = (maxLat - minLat) / data.height;
-
-  let treePixels = 0;
-  let validPixels = 0;
-  let treeAreaSquareMeters = 0;
-
-  for (let row = 0; row < data.height; row++) {
-    const centerLatitude =
-      maxLat - (row + 0.5) * latitudeStep;
-
-    const latitudeRadians =
-      (centerLatitude * Math.PI) / 180;
-
-    const cellHeight = latitudeStep * 111132;
-    const cellWidth =
-      longitudeStep * 111320 * Math.cos(latitudeRadians);
-
-    const cellArea = cellHeight * cellWidth;
-
-    for (let col = 0; col < data.width; col++) {
-      const value = data.values[row * data.width + col];
-
-      if (!Number.isFinite(value)) continue;
-
-      // Binary tree-cover raster: 1 = tree cover, 0 = not tree cover.
-      if (value !== 0 && value !== 1) continue;
-
-      validPixels++;
-
-      if (value === 1) {
-        treePixels++;
-        treeAreaSquareMeters += cellArea;
-      }
-    }
-  }
-
-  if (validPixels === 0) return null;
-
+function terrainPoint(longitude, latitude, dem, exaggeration) {
+  const [minLon, minLat, maxLon, maxLat] = dem.bounds;
+  const colFraction = (longitude - minLon) / (maxLon - minLon);
+  const rowFraction = (maxLat - latitude) / (maxLat - minLat);
+  const col = Math.min(dem.width - 1, Math.max(0, Math.round(colFraction * (dem.width - 1))));
+  const row = Math.min(dem.height - 1, Math.max(0, Math.round(rowFraction * (dem.height - 1))));
+  const elevation = Number(dem.values[row * dem.width + col]);
+  if (!Number.isFinite(elevation)) return null;
+  const range = Math.max((dem.max ?? 0) - (dem.min ?? 0), 1);
   return {
-    treePixels,
-    validPixels,
-    treeAreaHectares: treeAreaSquareMeters / 10000,
-    percentage: (treePixels / validPixels) * 100
+    x: (colFraction - 0.5) * TERRAIN_WIDTH,
+    z: (rowFraction - 0.5) * TERRAIN_WIDTH * dem.height / dem.width,
+    y: ((elevation - dem.min) / range) * 5.5 * exaggeration + 0.055,
+    elevation
   };
 }
 
-function getTerrainColor(
-  mode,
-  elevation,
-  slope,
-  aspect,
-  demMin,
-  demMax
-) {
+function colorFor(mode, elevation, slope, aspect, min, max, tree) {
   if (mode === "slope") {
-    if (slope === null || slope < 0) {
-      return new THREE.Color("#426b75");
-    }
-
+    if (slope === null) return new THREE.Color("#425b67");
     if (slope >= 30) return new THREE.Color("#ff647c");
     if (slope >= 15) return new THREE.Color("#e5c76c");
-
     return new THREE.Color("#56d6a0");
   }
-
   if (mode === "aspect") {
-    if (aspect === null || aspect < 0) {
-      return new THREE.Color("#426b75");
-    }
-
-    if (aspect < 45 || aspect >= 315) {
-      return new THREE.Color("#f3ad69");
-    }
-
+    if (aspect === null) return new THREE.Color("#425b67");
+    if (aspect < 45 || aspect >= 315) return new THREE.Color("#f3ad69");
     if (aspect < 135) return new THREE.Color("#61d9f0");
     if (aspect < 225) return new THREE.Color("#e58bba");
-
     return new THREE.Color("#8fe29b");
   }
-
-  if (mode === "vegetation") {
-    return new THREE.Color("#43d6a0");
-  }
-
-  if (mode === "water") {
-    return new THREE.Color("#48c9ed");
-  }
-
-  const range = Math.max(demMax - demMin, 1);
-  const normalized = (elevation - demMin) / range;
-
-  if (normalized > 0.75) return new THREE.Color("#b6f5ed");
-  if (normalized > 0.5) return new THREE.Color("#59d9c1");
-  if (normalized > 0.25) return new THREE.Color("#269b91");
-
+  if (mode === "vegetation") return tree === 1 ? new THREE.Color("#54e68a") : new THREE.Color("#254b49");
+  const ratio = (elevation - min) / Math.max(max - min, 1);
+  if (ratio > 0.75) return new THREE.Color("#b6f5ed");
+  if (ratio > 0.5) return new THREE.Color("#59d9c1");
+  if (ratio > 0.25) return new THREE.Color("#269b91");
   return new THREE.Color("#176b70");
 }
 
-function TerrainMesh({
-  demData,
-  slopeData,
-  aspectData,
-  boundaryData,
-  exaggeration,
-  mode,
-  wireframe
-}) {
-  const terrain = useMemo(() => {
-    if (!demData || !boundaryData) return null;
-
-    const {
-      values,
-      width,
-      height,
-      min,
-      max,
-      bounds
-    } = demData;
-
-    const polygons = prepareBoundary(boundaryData, bounds);
-
-    if (!polygons.length) return null;
-
-    const step = Math.max(
-      1,
-      Math.ceil(Math.max(width, height) / 260)
-    );
-
-    const columns = Math.ceil((width - 1) / step) + 1;
-    const rows = Math.ceil((height - 1) / step) + 1;
-
-    const positions = [];
-    const colors = [];
-    const indices = [];
-    const boundaryGeometries = [];
-
-    const terrainWidth = 12;
-    const terrainDepth = terrainWidth * (height / width);
-    const elevationRange = Math.max(max - min, 1);
-
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < columns; col++) {
-        const sourceRow = Math.min(row * step, height - 1);
-        const sourceCol = Math.min(col * step, width - 1);
-
-        const elevation = values[sourceRow * width + sourceCol];
-
-        const safeElevation = Number.isFinite(elevation)
-          ? elevation
-          : min;
-
-        const rowFraction =
-          sourceRow / Math.max(height - 1, 1);
-
-        const colFraction =
-          sourceCol / Math.max(width - 1, 1);
-
-        const slopeValue = sampleRaster(
-          slopeData,
-          rowFraction,
-          colFraction
-        );
-
-        const aspectValue = sampleRaster(
-          aspectData,
-          rowFraction,
-          colFraction
-        );
-
-        const normalizedHeight =
-          (safeElevation - min) / elevationRange;
-
-        const x = (colFraction - 0.5) * terrainWidth;
-        const z = (rowFraction - 0.5) * terrainDepth;
-        const y = normalizedHeight * 5.5 * exaggeration;
-
-        positions.push(x, y, z);
-
-        const color = getTerrainColor(
-          mode,
-          safeElevation,
-          slopeValue,
-          aspectValue,
-          min,
-          max
-        );
-
+function TerrainMesh({ dem, slope, aspect, treeCover, boundary, mode, exaggeration, wireframe }) {
+  const geometry = useMemo(() => {
+    if (!dem || !boundary) return null;
+    const rows = dem.height, cols = dem.width;
+    const step = Math.max(1, Math.ceil(Math.max(rows, cols) / 240));
+    const sampledRows = Math.ceil((rows - 1) / step) + 1;
+    const sampledCols = Math.ceil((cols - 1) / step) + 1;
+    const positions = [], colors = [], indices = [], validVertices = [];
+    const depth = TERRAIN_WIDTH * rows / cols;
+    for (let r = 0; r < sampledRows; r++) {
+      for (let c = 0; c < sampledCols; c++) {
+        const row = Math.min(r * step, rows - 1), col = Math.min(c * step, cols - 1);
+        const lon = dem.bounds[0] + (col / (cols - 1)) * (dem.bounds[2] - dem.bounds[0]);
+        const lat = dem.bounds[3] - (row / (rows - 1)) * (dem.bounds[3] - dem.bounds[1]);
+        const elevation = Number(dem.values[row * cols + col]);
+        const valid = Number.isFinite(elevation) && pointInGeometry(lon, lat, boundary);
+        const safeElevation = Number.isFinite(elevation) ? elevation : dem.min;
+        const slopeValue = sampleRaster(slope, lon, lat, true);
+        const aspectValue = sampleRaster(aspect, lon, lat, true);
+        const treeValue = sampleRaster(treeCover, lon, lat, false);
+        const x = (col / (cols - 1) - 0.5) * TERRAIN_WIDTH;
+        const z = (row / (rows - 1) - 0.5) * depth;
+        const y = ((safeElevation - dem.min) / Math.max(dem.max - dem.min, 1)) * 5.5 * exaggeration;
+        positions.push(x, valid ? y : -20, z);
+        validVertices.push(valid);
+        const color = colorFor(mode, safeElevation, slopeValue, aspectValue, dem.min, dem.max, treeValue);
         colors.push(color.r, color.g, color.b);
       }
     }
-
-    for (let row = 0; row < rows - 1; row++) {
-      for (let col = 0; col < columns - 1; col++) {
-        const a = row * columns + col;
-        const b = a + 1;
-        const c = a + columns;
-        const d = c + 1;
-
-        const centerCol =
-          ((col * step) + Math.min(step, width - 1 - col * step) / 2) /
-          (width - 1);
-
-        const centerRow =
-          ((row * step) + Math.min(step, height - 1 - row * step) / 2) /
-          (height - 1);
-
-        if (pointInDistrict(centerCol, centerRow, polygons)) {
-          indices.push(a, c, b, b, c, d);
-        }
+    for (let r = 0; r < sampledRows - 1; r++) {
+      for (let c = 0; c < sampledCols - 1; c++) {
+        const a = r * sampledCols + c, b = a + 1, d = a + sampledCols, e = d + 1;
+        const lon = dem.bounds[0] + (((c * step) + step / 2) / (cols - 1)) * (dem.bounds[2] - dem.bounds[0]);
+        const lat = dem.bounds[3] - (((r * step) + step / 2) / (rows - 1)) * (dem.bounds[3] - dem.bounds[1]);
+        if (validVertices[a] && validVertices[b] && validVertices[d] && validVertices[e]) indices.push(a, d, b, b, d, e);
       }
     }
-
-    polygons.forEach((polygon) => {
-      polygon.forEach((ring) => {
-        const outlinePositions = [];
-
-        ring.forEach(([colFraction, rowFraction]) => {
-          const x = (colFraction - 0.5) * terrainWidth;
-          const z = (rowFraction - 0.5) * terrainDepth;
-
-          const elevation = sampleRaster(
-            demData,
-            rowFraction,
-            colFraction
-          );
-
-          const safeElevation =
-            elevation === null ? min : elevation;
-
-          const normalizedHeight =
-            (safeElevation - min) / elevationRange;
-
-          const y =
-            normalizedHeight * 5.5 * exaggeration + 0.04;
-
-          outlinePositions.push(x, y, z);
-        });
-
-        const geometry = new THREE.BufferGeometry();
-
-        geometry.setAttribute(
-          "position",
-          new THREE.Float32BufferAttribute(outlinePositions, 3)
-        );
-
-        boundaryGeometries.push(geometry);
-      });
-    });
-
-    const geometry = new THREE.BufferGeometry();
-
-    geometry.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(positions, 3)
-    );
-
-    geometry.setAttribute(
-      "color",
-      new THREE.Float32BufferAttribute(colors, 3)
-    );
-
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-
-    return { geometry, boundaryGeometries };
-  }, [
-    demData,
-    slopeData,
-    aspectData,
-    boundaryData,
-    exaggeration,
-    mode
-  ]);
-
-  if (!terrain) return null;
-
-  return (
-    <group>
-      <mesh
-        geometry={terrain.geometry}
-        receiveShadow
-        renderOrder={1}
-      >
-        <meshStandardMaterial
-          vertexColors
-          transparent
-          opacity={0.62}
-          depthWrite={false}
-          roughness={0.28}
-          metalness={0.42}
-          emissive="#087e75"
-          emissiveIntensity={0.4}
-          side={THREE.DoubleSide}
-          wireframe={wireframe}
-        />
-      </mesh>
-
-      {!wireframe && (
-        <mesh geometry={terrain.geometry} renderOrder={2}>
-          <meshBasicMaterial
-            color="#54e9dc"
-            wireframe
-            transparent
-            opacity={0.17}
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      )}
-
-      {terrain.boundaryGeometries.map((geometry, index) => (
-        <React.Fragment key={index}>
-          <lineLoop geometry={geometry} renderOrder={4}>
-            <lineBasicMaterial
-              color="#75fff0"
-              transparent
-              opacity={0.95}
-              toneMapped={false}
-            />
-          </lineLoop>
-
-          <lineLoop
-            geometry={geometry}
-            scale={[1.003, 1.003, 1.003]}
-            renderOrder={3}
-          >
-            <lineBasicMaterial
-              color="#00bfae"
-              transparent
-              opacity={0.3}
-              toneMapped={false}
-            />
-          </lineLoop>
-        </React.Fragment>
-      ))}
-    </group>
-  );
-}
-
-function TreeCoverLayer({
-  demData,
-  treeCoverData,
-  boundaryData,
-  exaggeration,
-  visible
-}) {
-  const geometry = useMemo(() => {
-    if (
-      !visible ||
-      !demData ||
-      !treeCoverData ||
-      !boundaryData
-    ) {
-      return null;
-    }
-
-    const { width, height, bounds } = demData;
-    const polygons = prepareBoundary(boundaryData, bounds);
-
-    if (!polygons.length) return null;
-
-    const step = Math.max(
-      1,
-      Math.ceil(Math.max(width, height) / 260)
-    );
-
-    const terrainWidth = 12;
-    const terrainDepth = terrainWidth * (height / width);
-    const floatingHeight = 5.5 * exaggeration + 0.65;
-
-    const positions = [];
-    const indices = [];
-
-    let vertexIndex = 0;
-    let treeCellCount = 0;
-
-    for (let row = 0; row < height - 1; row += step) {
-      for (let col = 0; col < width - 1; col += step) {
-        const rowEnd = Math.min(row + step, height - 1);
-        const colEnd = Math.min(col + step, width - 1);
-
-        const centerRow = (row + rowEnd) / 2;
-        const centerCol = (col + colEnd) / 2;
-
-        const rowFraction = centerRow / (height - 1);
-        const colFraction = centerCol / (width - 1);
-
-        if (!pointInDistrict(colFraction, rowFraction, polygons)) {
-          continue;
-        }
-
-        const longitude =
-          bounds[0] + colFraction * (bounds[2] - bounds[0]);
-
-        const latitude =
-          bounds[3] - rowFraction * (bounds[3] - bounds[1]);
-
-        const value = sampleRasterGeographically(
-          treeCoverData,
-          longitude,
-          latitude
-        );
-
-        if (value === null || value < 0.5 || value >= 1.5) {
-          continue;
-        }
-
-        const left = (col / (width - 1) - 0.5) * terrainWidth;
-        const right = (colEnd / (width - 1) - 0.5) * terrainWidth;
-
-        const top = (row / (height - 1) - 0.5) * terrainDepth;
-        const bottom = (rowEnd / (height - 1) - 0.5) * terrainDepth;
-
-        positions.push(
-          left, floatingHeight, top,
-          right, floatingHeight, top,
-          right, floatingHeight, bottom,
-          left, floatingHeight, bottom
-        );
-
-        indices.push(
-          vertexIndex,
-          vertexIndex + 2,
-          vertexIndex + 1,
-          vertexIndex,
-          vertexIndex + 3,
-          vertexIndex + 2
-        );
-
-        vertexIndex += 4;
-        treeCellCount++;
-      }
-    }
-
     const result = new THREE.BufferGeometry();
-
-    result.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(positions, 3)
-    );
-
+    result.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    result.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     result.setIndex(indices);
     result.computeVertexNormals();
-    result.userData.treeCellCount = treeCellCount;
-
     return result;
-  }, [
-    demData,
-    treeCoverData,
-    boundaryData,
-    exaggeration,
-    visible
-  ]);
-
-  if (!geometry || geometry.userData.treeCellCount === 0) {
-    return null;
-  }
-
-  return (
-    <group>
-      <mesh geometry={geometry} renderOrder={6}>
-        <meshBasicMaterial
-          color="#55ff83"
-          transparent
-          opacity={0.78}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-          toneMapped={false}
-        />
-      </mesh>
-
-      <mesh
-        geometry={geometry}
-        scale={[1.002, 1, 1.002]}
-        renderOrder={7}
-      >
-        <meshBasicMaterial
-          color="#b4ffc5"
-          wireframe
-          transparent
-          opacity={0.12}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-    </group>
-  );
+  }, [dem, slope, aspect, treeCover, boundary, mode, exaggeration]);
+  if (!geometry) return null;
+  return <mesh geometry={geometry} receiveShadow>
+    <meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.65} metalness={0.12} wireframe={wireframe} />
+  </mesh>;
 }
 
-function TerrainScene({
-  demData,
-  slopeData,
-  aspectData,
-  treeCoverData,
-  boundaryData,
-  exaggeration,
-  mode,
-  wireframe,
-  treeCoverVisible,
-  controlsRef
-}) {
-  return (
-    <>
-      <fog attach="fog" args={["#071d29", 15, 38]} />
+function BoundaryOverlay({ geometry, dem, exaggeration, color = "#f4ff7a", closed = true }) {
+  const lines = useMemo(() => {
+    if (!geometry || !dem) return [];
+    return collectRings(geometry).map((ring) => {
+      const points = ring.map(([lon, lat]) => terrainPoint(lon, lat, dem, exaggeration)).filter(Boolean);
+      if (points.length < 2) return null;
+      return new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(p.x, p.y + 0.06, p.z)));
+    }).filter(Boolean);
+  }, [geometry, dem, exaggeration]);
+  return <group>{lines.map((line, index) => <line key={index} geometry={line}>
+    <lineBasicMaterial color={color} linewidth={2} toneMapped={false} />
+  </line>)}</group>;
+}
 
-      <ambientLight intensity={0.8} />
+function RouteOverlay({ route, dem, slope, exaggeration, selected }) {
+  const segments = useMemo(() => {
+    if (!route || !dem) return [];
+    const result = [];
+    collectLines(routeGeometryOf(route)).forEach((coordinates) => {
+      for (let index = 1; index < coordinates.length; index++) {
+        const previous = coordinates[index - 1];
+        const current = coordinates[index];
+        const first = terrainPoint(previous[0], previous[1], dem, exaggeration);
+        const second = terrainPoint(current[0], current[1], dem, exaggeration);
+        if (!first || !second) continue;
+        const firstSlope = sampleRaster(slope, previous[0], previous[1], true);
+        const secondSlope = sampleRaster(slope, current[0], current[1], true);
+        const steep = (firstSlope !== null && firstSlope >= 15) || (secondSlope !== null && secondSlope >= 15);
+        const geometry = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(first.x, first.y + 0.11, first.z),
+          new THREE.Vector3(second.x, second.y + 0.11, second.z)
+        ]);
+        result.push({ geometry, steep });
+      }
+    });
+    return result;
+  }, [route, dem, slope, exaggeration]);
+  return <group>{segments.map((segment, index) => <line key={index} geometry={segment.geometry}>
+    <lineBasicMaterial color={segment.steep ? "#ff526d" : selected ? "#ffdf63" : "#ff9a70"} linewidth={3} toneMapped={false} />
+  </line>)}</group>;
+}
 
-      <hemisphereLight
-        skyColor="#b8fff5"
-        groundColor="#092d39"
-        intensity={1.0}
-      />
+function TerrainScene({ dem, slope, aspect, treeCover, districtBoundary, projectBoundary, routes, selectedRouteId, mode, exaggeration, wireframe, controlsRef }) {
+  return <>
+    <color attach="background" args={["#071d29"]} />
+    <fog attach="fog" args={["#071d29", 15, 38]} />
+    <ambientLight intensity={1.0} />
+    <hemisphereLight skyColor="#b8fff5" groundColor="#092d39" intensity={0.9} />
+    <directionalLight position={[8, 14, 8]} intensity={2.0} color="#d1fff5" />
+    <TerrainMesh dem={dem} slope={slope} aspect={aspect} treeCover={treeCover} boundary={districtBoundary} mode={mode} exaggeration={exaggeration} wireframe={wireframe} />
+    <BoundaryOverlay geometry={projectBoundary} dem={dem} exaggeration={exaggeration} color="#f4ff7a" />
+    {routes.map((route, index) => <RouteOverlay key={route.id ?? route.route_id ?? index} route={route} dem={dem} slope={slope} exaggeration={exaggeration} selected={String(route.id ?? route.route_id) === String(selectedRouteId)} />)}
+    <gridHelper args={[18, 50, "#38e9db", "#174b57"]} position={[0, -0.13, 0]} />
+    <OrbitControls ref={controlsRef} makeDefault enableDamping dampingFactor={0.08} minDistance={1.5} maxDistance={35} maxPolarAngle={Math.PI / 2.02} />
+  </>;
+}
 
-      <directionalLight
-        position={[8, 14, 8]}
-        intensity={2.1}
-        color="#d1fff5"
-      />
-
-      <pointLight
-        position={[-7, 5, -4]}
-        intensity={2.8}
-        color="#00e5c3"
-        distance={22}
-      />
-
-      <pointLight
-        position={[7, 5, 5]}
-        intensity={2.2}
-        color="#268dff"
-        distance={22}
-      />
-
-      <pointLight
-        position={[0, -2, 0]}
-        intensity={0.8}
-        color="#087f91"
-        distance={18}
-      />
-
-      <TerrainMesh
-        demData={demData}
-        slopeData={slopeData}
-        aspectData={aspectData}
-        boundaryData={boundaryData}
-        exaggeration={exaggeration}
-        mode={mode}
-        wireframe={wireframe}
-      />
-
-      <TreeCoverLayer
-        demData={demData}
-        treeCoverData={treeCoverData}
-        boundaryData={boundaryData}
-        exaggeration={exaggeration}
-        visible={treeCoverVisible}
-      />
-
-      <gridHelper
-        args={[18, 50, "#38e9db", "#174b57"]}
-        position={[0, -0.13, 0]}
-      >
-        <lineBasicMaterial
-          color="#38cfc3"
-          transparent
-          opacity={0.28}
-        />
-      </gridHelper>
-
-      <gridHelper
-        args={[24, 24, "#168e91", "#123c49"]}
-        position={[0, -0.15, 0]}
-      >
-        <lineBasicMaterial
-          color="#168e91"
-          transparent
-          opacity={0.12}
-        />
-      </gridHelper>
-
-      <OrbitControls
-        ref={controlsRef}
-        makeDefault
-        enableDamping
-        dampingFactor={0.08}
-        enableZoom
-        zoomSpeed={1.2}
-        minDistance={1.5}
-        maxDistance={35}
-        minPolarAngle={0.15}
-        maxPolarAngle={Math.PI / 2.02}
-      />
-    </>
-  );
+function makeElevationProfile(route, dem, slope, exaggeration) {
+  const lines = collectLines(routeGeometryOf(route));
+  if (!lines.length || !dem) return [];
+  const sampled = [];
+  let distance = 0;
+  lines.forEach((coordinates) => {
+    for (let i = 0; i < coordinates.length - 1; i++) {
+      const a = coordinates[i], b = coordinates[i + 1];
+      const lat1 = a[1] * Math.PI / 180, lat2 = b[1] * Math.PI / 180;
+      const dLat = lat2 - lat1, dLon = (b[0] - a[0]) * Math.PI / 180;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      const segmentLength = 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+      const steps = Math.max(1, Math.ceil(segmentLength / 25));
+      for (let step = 0; step < steps; step++) {
+        const fraction = step / steps;
+        const lon = a[0] + (b[0] - a[0]) * fraction;
+        const lat = a[1] + (b[1] - a[1]) * fraction;
+        const point = terrainPoint(lon, lat, dem, exaggeration);
+        if (point) sampled.push({ distance: distance + segmentLength * fraction, elevation: point.elevation, slope: sampleRaster(slope, lon, lat, true) });
+      }
+      distance += segmentLength;
+    }
+    const last = coordinates[coordinates.length - 1];
+    if (last) {
+      const point = terrainPoint(last[0], last[1], dem, exaggeration);
+      if (point) sampled.push({ distance, elevation: point.elevation, slope: sampleRaster(slope, last[0], last[1], true) });
+    }
+  });
+  return sampled;
 }
 
 function TerrainExplorer() {
   const [mode, setMode] = useState("elevation");
-  const [exaggeration, setExaggeration] = useState(1);
+  const [exaggeration, setExaggeration] = useState(1.4);
   const [wireframe, setWireframe] = useState(false);
-  const [treeCoverVisible, setTreeCoverVisible] = useState(true);
-
-  const [demData, setDemData] = useState(null);
-  const [slopeData, setSlopeData] = useState(null);
-  const [aspectData, setAspectData] = useState(null);
-  const [treeCoverData, setTreeCoverData] = useState(null);
-  const [boundaryData, setBoundaryData] = useState(null);
-
+  const [dem, setDem] = useState(null);
+  const [slope, setSlope] = useState(null);
+  const [aspect, setAspect] = useState(null);
+  const [treeCover, setTreeCover] = useState(null);
+  const [districtBoundary, setDistrictBoundary] = useState(null);
+  const [projects, setProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [projectBoundary, setProjectBoundary] = useState(null);
+  const [routes, setRoutes] = useState([]);
+  const [selectedRouteId, setSelectedRouteId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [projectLoading, setProjectLoading] = useState(false);
   const [error, setError] = useState("");
-  const [treeCoverError, setTreeCoverError] = useState("");
-
+  const [projectError, setProjectError] = useState("");
   const controlsRef = useRef(null);
 
   useEffect(() => {
-    async function fetchTerrainData() {
+    let active = true;
+    async function load() {
       try {
         setLoading(true);
-        setError("");
-
-        const [dem, slope, aspect, boundary] = await Promise.all([
+        const [demRaster, slopeRaster, aspectRaster, boundary, treeRaster] = await Promise.all([
           loadGeoTiff("/data/Wayanad_Clipped_DEM.tif"),
-          loadGeoTiff("/data/Wayanad_Slope.tif"),
-          loadGeoTiff("/data/Wayanad_Aspect.tif"),
-          loadWayanadBoundary()
+          loadGeoTiff("/data/Wayanad_Slope_Corrected.tif"),
+          loadGeoTiff("/data/Wayanad_Aspect_Corrected.tif"),
+          loadWayanadBoundary(),
+          loadGeoTiff("/data/Wayanad_TreeCover_Aligned.tif", { sampleSize: [1200, 1000] }).catch(() => null)
         ]);
-
-        setDemData(dem);
-        setSlopeData(slope);
-        setAspectData(aspect);
-        setBoundaryData(boundary);
-
-        console.log("Wayanad terrain datasets loaded:", {
-          elevation: dem,
-          slope,
-          aspect,
-          boundary
-        });
-
-        try {
-          const treeCover = await loadGeoTiff(
-            "/data/Wayanad_TreeCover_Aligned.tif"
-          );
-
-          setTreeCoverData(treeCover);
-          setTreeCoverError("");
-
-          console.log("ESA WorldCover tree-cover raster loaded:", treeCover);
-        } catch (treeError) {
-          console.error("Tree-cover loading error:", treeError);
-          setTreeCoverError(
-            "Tree-cover raster could not be loaded. Check its filename in public/data."
-          );
-        }
-      } catch (err) {
-        console.error("Terrain loading error:", err);
-
-        setError(
-          "Unable to load terrain datasets or district boundary. Check the files in public/data."
-        );
+        if (!active) return;
+        setDem(demRaster);
+        setSlope(slopeRaster);
+        setAspect(aspectRaster);
+        setDistrictBoundary(geometryOf(boundary) || boundary.features?.[0]?.geometry || boundary);
+        setTreeCover(treeRaster);
+        const projectResponse = await apiRequest("/api/v1/projects");
+        if (!active) return;
+        const projectList = asArray(projectResponse);
+        setProjects(projectList);
+        if (projectList.length) setSelectedProjectId(String(projectIdOf(projectList[0])));
+      } catch (loadError) {
+        if (active) setError(loadError.message || "Unable to load terrain datasets.");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-
-    fetchTerrainData();
+    load();
+    return () => { active = false; };
   }, []);
 
-  const treeCoverStats = useMemo(
-    () => calculateTreeCoverStats(treeCoverData),
-    [treeCoverData]
-  );
-
-  const currentMode = VIEW_MODES.find(
-    (item) => item.id === mode
-  );
-
-  function zoomIn() {
-    if (controlsRef.current) {
-      controlsRef.current.dollyIn(1.3);
-      controlsRef.current.update();
+  useEffect(() => {
+    if (!selectedProjectId) {
+      setProjectBoundary(null);
+      setRoutes([]);
+      setSelectedRouteId("");
+      return;
     }
-  }
-
-  function zoomOut() {
-    if (controlsRef.current) {
-      controlsRef.current.dollyOut(1.3);
-      controlsRef.current.update();
+    let active = true;
+    async function loadProjectData() {
+      try {
+        setProjectLoading(true);
+        setProjectError("");
+        const selected = projects.find((project) => String(projectIdOf(project)) === String(selectedProjectId));
+        let boundary = geometryOf(selected);
+        if (!boundary) {
+          const detail = await apiRequest(`/api/v1/projects/${selectedProjectId}`);
+          boundary = geometryOf(detail) || geometryOf(detail?.project);
+        }
+        const routeResponse = await apiRequest(`/api/v1/projects/${selectedProjectId}/routes`);
+        if (!active) return;
+        setProjectBoundary(boundary);
+        const saved = asArray(routeResponse);
+        setRoutes(saved);
+        setSelectedRouteId(saved.length ? String(saved[0].id ?? saved[0].route_id ?? "") : "");
+        if (!boundary) setProjectError("Project boundary was not returned by the project API; route overlays may still be available.");
+      } catch (loadError) {
+        if (active) setProjectError(loadError.message || "Could not load this project's saved routes.");
+      } finally {
+        if (active) setProjectLoading(false);
+      }
     }
-  }
+    loadProjectData();
+    return () => { active = false; };
+  }, [selectedProjectId, projects]);
 
-  function resetCamera() {
-    if (controlsRef.current) {
-      controlsRef.current.object.position.set(9, 8, 11);
-      controlsRef.current.target.set(0, 0, 0);
-      controlsRef.current.update();
+  const selectedRoute = routes.find((route, index) => String(route.id ?? route.route_id ?? index) === String(selectedRouteId)) || null;
+  const profile = useMemo(() => makeElevationProfile(selectedRoute, dem, slope, exaggeration), [selectedRoute, dem, slope, exaggeration]);
+  const profileStats = useMemo(() => {
+    if (!profile.length) return null;
+    const elevations = profile.map((point) => point.elevation);
+    const slopes = profile.map((point) => point.slope).filter((value) => value !== null);
+    return {
+      length: profile[profile.length - 1].distance,
+      min: Math.min(...elevations), max: Math.max(...elevations),
+      mean: elevations.reduce((sum, value) => sum + value, 0) / elevations.length,
+      steep: slopes.filter((value) => value >= 15).length,
+      slopeCount: slopes.length
+    };
+  }, [profile]);
+
+  const treeStats = useMemo(() => {
+    if (!treeCover || !dem || !districtBoundary) return null;
+    const [minLon, minLat, maxLon, maxLat] = dem.bounds;
+    const step = Math.max(1, Math.floor(Math.max(dem.width, dem.height) / 100));
+    let valid = 0, trees = 0;
+    for (let row = 0; row < dem.height; row += step) {
+      for (let col = 0; col < dem.width; col += step) {
+        const lon = minLon + col / (dem.width - 1) * (maxLon - minLon);
+        const lat = maxLat - row / (dem.height - 1) * (maxLat - minLat);
+        if (!pointInGeometry(lon, lat, districtBoundary)) continue;
+        const value = sampleRaster(treeCover, lon, lat, false);
+        if (value === 0 || value === 1) { valid++; if (value === 1) trees++; }
+      }
     }
-  }
+    return valid ? { valid, trees, percentage: trees / valid * 100 } : null;
+  }, [treeCover, dem, districtBoundary]);
 
-  function resetTerrain() {
-    setMode("elevation");
-    setExaggeration(1);
-    setWireframe(false);
-    setTreeCoverVisible(true);
-    resetCamera();
-  }
+  const currentMode = VIEW_MODES.find((item) => item.id === mode) || VIEW_MODES[0];
+  function zoomIn() { if (controlsRef.current) { controlsRef.current.dollyIn(1.25); controlsRef.current.update(); } }
+  function zoomOut() { if (controlsRef.current) { controlsRef.current.dollyOut(1.25); controlsRef.current.update(); } }
+  function resetCamera() { if (controlsRef.current) { controlsRef.current.object.position.set(9, 8, 11); controlsRef.current.target.set(0, 0, 0); controlsRef.current.update(); } }
 
-  return (
-    <div className="terrain-page">
-      <div className="terrain-heading">
-        <div>
-          <span className="terrain-eyebrow">
-            ECOSPECTIVE / DIGITAL TWIN
-          </span>
+  return <div className="terrain-page">
+    <div className="terrain-heading">
+      <div><span className="terrain-eyebrow">ECOSPECTIVE / 3D TERRAIN ANALYSIS</span><h1>Wayanad Terrain Explorer</h1><p>Explore elevation and terrain context, then inspect saved development boundaries and proposed routes.</p></div>
+      <div className="terrain-location"><Mountain size={16} /> Wayanad, Kerala</div>
+    </div>
 
-          <h1>Wayanad Holographic Terrain</h1>
+    <div className="terrain-project-toolbar">
+      <label htmlFor="terrain-project-select"><MapPinned size={17} /> Select saved project</label>
+      <select id="terrain-project-select" value={selectedProjectId} onChange={(event) => setSelectedProjectId(event.target.value)} disabled={!projects.length || loading}>
+        {!projects.length && <option value="">No saved projects found</option>}
+        {projects.map((project, index) => <option key={projectIdOf(project) ?? index} value={String(projectIdOf(project))}>{project.project_name || project.name || `Project ${projectIdOf(project)}`}</option>)}
+      </select>
+      <span>{projectLoading ? "Loading project layers…" : `${routes.length} saved route(s)`}</span>
+    </div>
 
-          <p>
-            Explore a transparent 3D representation of Wayanad
-            using elevation, terrain analysis and land-cover data.
-          </p>
+    <div className="terrain-mode-selector">
+      {VIEW_MODES.map((item) => { const Icon = item.icon; return <button type="button" key={item.id} className={`terrain-mode-tab ${mode === item.id ? "active" : ""}`} onClick={() => setMode(item.id)}><Icon size={17} /><span>{item.name}</span></button>; })}
+    </div>
+
+    <div className="terrain-workspace">
+      <div className="terrain-viewer">
+        <div className="terrain-viewer-header"><div><span>LIVE GIS TERRAIN VIEW</span><strong>{currentMode.name}</strong></div><span className="terrain-live-label">{loading ? "LOADING" : error ? "DATA ERROR" : "GIS DATA CONNECTED"}</span></div>
+        <div className="terrain-canvas">
+          {loading && <div className="terrain-loading">Loading DEM, corrected slope/aspect, land cover and projects…</div>}
+          {error && <div className="terrain-loading">{error}</div>}
+          {!loading && !error && dem && districtBoundary && <>
+            <Canvas camera={{ position: [9, 8, 11], fov: 45, near: 0.1, far: 1000 }} dpr={[1, 1.75]}>
+              <TerrainScene dem={dem} slope={slope} aspect={aspect} treeCover={treeCover} districtBoundary={districtBoundary} projectBoundary={projectBoundary} routes={routes} selectedRouteId={selectedRouteId} mode={mode} exaggeration={exaggeration} wireframe={wireframe} controlsRef={controlsRef} />
+            </Canvas>
+            <div className="terrain-hologram-label"><span className="hologram-status-dot" /> {projectBoundary ? "PROJECT BOUNDARY + SAVED ROUTES" : "WAYANAD DISTRICT TERRAIN"}</div>
+            <div className="terrain-zoom-controls"><button type="button" onClick={zoomIn} title="Zoom in"><ZoomIn size={20} /></button><button type="button" onClick={zoomOut} title="Zoom out"><ZoomOut size={20} /></button><button type="button" onClick={resetCamera} title="Reset camera"><RotateCcw size={18} /></button></div>
+          </>}
         </div>
-
-        <div className="terrain-location">
-          <Mountain size={16} />
-          &nbsp; Wayanad, Kerala
-        </div>
+        <div className="terrain-hint">Drag to rotate · Scroll to zoom · Right-click to pan</div>
       </div>
 
-      <div className="terrain-mode-selector">
-        {VIEW_MODES.map((item) => {
-          const Icon = item.icon;
-
-          return (
-            <button
-              key={item.id}
-              className={`terrain-mode-tab ${
-                mode === item.id ? "active" : ""
-              }`}
-              onClick={() => setMode(item.id)}
-            >
-              <Icon size={17} />
-              <span>{item.name}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="terrain-workspace">
-        <div className="terrain-viewer">
-          <div className="terrain-viewer-header">
-            <div>
-              <span>HOLOGRAPHIC 3D DIGITAL TWIN</span>
-              <strong>{currentMode.name}</strong>
-            </div>
-
-            <span className="terrain-live-label">
-              {loading
-                ? "LOADING DATA"
-                : error
-                ? "DATA ERROR"
-                : treeCoverError
-                ? "TERRAIN CONNECTED"
-                : "GIS DATA CONNECTED"}
-            </span>
-          </div>
-
-          <div className="terrain-canvas">
-            {loading && (
-              <div className="terrain-loading">
-                Loading Wayanad GIS datasets...
-              </div>
-            )}
-
-            {error && (
-              <div className="terrain-loading">{error}</div>
-            )}
-
-            {!loading && !error && demData && boundaryData && (
-              <>
-                <Canvas
-                  camera={{
-                    position: [9, 8, 11],
-                    fov: 45,
-                    near: 0.1,
-                    far: 1000
-                  }}
-                  dpr={[1, 2]}
-                >
-                  <color attach="background" args={["#071d29"]} />
-
-                  <TerrainScene
-                    demData={demData}
-                    slopeData={slopeData}
-                    aspectData={aspectData}
-                    treeCoverData={treeCoverData}
-                    boundaryData={boundaryData}
-                    exaggeration={exaggeration}
-                    mode={mode}
-                    wireframe={wireframe}
-                    treeCoverVisible={treeCoverVisible}
-                    controlsRef={controlsRef}
-                  />
-                </Canvas>
-
-                <div className="terrain-hologram-label">
-                  <span className="hologram-status-dot" />
-                  WAYANAD DISTRICT TERRAIN
-                </div>
-
-                <div className="terrain-zoom-controls">
-                  <button
-                    type="button"
-                    onClick={zoomIn}
-                    title="Zoom in"
-                    aria-label="Zoom in"
-                  >
-                    <ZoomIn size={20} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={zoomOut}
-                    title="Zoom out"
-                    aria-label="Zoom out"
-                  >
-                    <ZoomOut size={20} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={resetCamera}
-                    title="Reset camera"
-                    aria-label="Reset camera"
-                  >
-                    <RotateCcw size={18} />
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-
-          <div className="terrain-hint">
-            Drag to rotate · Scroll to zoom · Right-click to pan
-          </div>
-        </div>
-
-        <div className="terrain-controls">
-          <h3>
-            <Layers size={17} /> Visualization Controls
-          </h3>
-
-          <div className="terrain-control-group">
-            <label>
-              <span>Vertical exaggeration</span>
-              <strong>{exaggeration.toFixed(1)}x</strong>
-            </label>
-
-            <input
-              type="range"
-              min="0.5"
-              max="2.5"
-              step="0.1"
-              value={exaggeration}
-              onChange={(event) =>
-                setExaggeration(Number(event.target.value))
-              }
-            />
-          </div>
-
-          <div className="terrain-control-group">
-            <label>Display mode</label>
-
-            <div className="terrain-legend">
-              {mode === "elevation" && (
-                <>
-                  <p><i style={{ background: "#b6f5ed" }} /> Higher terrain</p>
-                  <p><i style={{ background: "#59d9c1" }} /> Mid elevation</p>
-                  <p><i style={{ background: "#176b70" }} /> Lower terrain</p>
-                </>
-              )}
-
-              {mode === "slope" && (
-                <>
-                  <p><i style={{ background: "#56d6a0" }} /> Gentle: below 15°</p>
-                  <p><i style={{ background: "#e5c76c" }} /> Moderate: 15°–30°</p>
-                  <p><i style={{ background: "#ff647c" }} /> Steep: above 30°</p>
-                </>
-              )}
-
-              {mode === "aspect" && (
-                <>
-                  <p><i style={{ background: "#f3ad69" }} /> North-facing</p>
-                  <p><i style={{ background: "#61d9f0" }} /> East-facing</p>
-                  <p><i style={{ background: "#e58bba" }} /> South-facing</p>
-                  <p><i style={{ background: "#8fe29b" }} /> West-facing</p>
-                </>
-              )}
-
-              {mode === "vegetation" && (
-                <p>
-                  Green areas represent ESA WorldCover 2021 tree-cover
-                  class 10.
-                </p>
-              )}
-
-              {mode === "water" && (
-                <p>
-                  Verified water and hazard data is not connected yet.
-                </p>
-              )}
-            </div>
-          </div>
-
-          <label className="terrain-wireframe">
-            <input
-              type="checkbox"
-              checked={wireframe}
-              onChange={(event) =>
-                setWireframe(event.target.checked)
-              }
-            />
-            Wireframe mode
-          </label>
-
-          <label className="terrain-wireframe">
-            <input
-              type="checkbox"
-              checked={treeCoverVisible}
-              onChange={(event) =>
-                setTreeCoverVisible(event.target.checked)
-              }
-              disabled={!treeCoverData}
-            />
-            Show floating tree-cover layer
-          </label>
-
-          {treeCoverError && (
-            <p style={{ color: "#ffb47c", fontSize: "12px" }}>
-              {treeCoverError}
-            </p>
-          )}
-
-          <button
-            className="terrain-mode-button"
-            style={{ marginTop: "20px" }}
-            onClick={resetTerrain}
-          >
-            <RotateCcw size={15} />
-            &nbsp; Reset visualization
-          </button>
-        </div>
-      </div>
-
-      {/* TREE-COVER BASELINE ANALYSIS */}
-      <div className="tree-impact-section">
-        <div className="tree-impact-heading">
-          <div>
-            <span className="terrain-eyebrow">
-              ENVIRONMENTAL BASELINE
-            </span>
-            <h2>
-              <Leaf size={22} />
-              Tree-Cover Analysis
-            </h2>
-            <p>
-              Estimated tree-cover area calculated from the loaded
-              binary ESA WorldCover raster.
-            </p>
-          </div>
-
-          <span className="tree-impact-status">
-            {treeCoverStats ? "RASTER ANALYSED" : "WAITING FOR DATA"}
-          </span>
-        </div>
-
-        {treeCoverStats ? (
-          <div className="tree-impact-grid">
-            <div className="tree-impact-card">
-              <span>
-                <Trees size={16} /> TREE-COVER AREA
-              </span>
-              <strong>
-                {treeCoverStats.treeAreaHectares.toLocaleString(
-                  "en-IN",
-                  { maximumFractionDigits: 2 }
-                )}
-              </strong>
-              <small>Estimated hectares</small>
-            </div>
-
-            <div className="tree-impact-card">
-              <span>
-                <Activity size={16} /> TREE-COVER PIXELS
-              </span>
-              <strong>
-                {treeCoverStats.treePixels.toLocaleString("en-IN")}
-              </strong>
-              <small>Pixels classified as tree cover</small>
-            </div>
-
-            <div className="tree-impact-card">
-              <span>
-                <Layers size={16} /> TREE-COVER SHARE
-              </span>
-              <strong>
-                {treeCoverStats.percentage.toFixed(2)}%
-              </strong>
-              <small>Of valid raster pixels</small>
-            </div>
-          </div>
-        ) : (
-          <p className="tree-impact-waiting">
-            {treeCoverError
-              ? "Tree-cover statistics are unavailable because the raster could not be loaded."
-              : "Loading tree-cover raster statistics..."}
-          </p>
-        )}
-
-        <div className="tree-impact-note">
-          <Info size={17} />
-          <span>
-            This is a district-wide baseline estimate, not the area
-            affected by a proposed project. It assumes the raster
-            contains 1 for tree cover and 0 for non-tree-cover pixels.
-            The area calculation uses approximate geographic pixel
-            dimensions. We will calculate project-specific impact
-            after connecting the proposed development boundary.
-          </span>
-        </div>
-      </div>
-
-      <div className="terrain-info-grid">
-        <div className="terrain-info-card">
-          <span>REGION</span>
-          <strong>Wayanad</strong>
-        </div>
-
-        <div className="terrain-info-card">
-          <span>DATA SOURCE</span>
-          <strong>Copernicus DEM</strong>
-        </div>
-
-        <div className="terrain-info-card">
-          <span>CONNECTED GIS LAYERS</span>
-          <strong>Elevation · Slope · Aspect · Tree Cover</strong>
-        </div>
-      </div>
-
-      <div className="terrain-disclaimer">
-        <Info size={17} />
-
-        <span>
-          The terrain uses the downloaded Copernicus elevation raster
-          and GADM administrative boundary. The floating green layer
-          represents ESA WorldCover 2021 tree-cover class 10; tree
-          cover is not necessarily the same as legally designated
-          forest. The floating layer is intentionally displayed above
-          the terrain for visualization and is not at actual canopy
-          height. Water and hazard datasets have not yet been connected.
-          Verify dataset dates, resolution and boundaries before
-          official use.
-        </span>
+      <div className="terrain-controls">
+        <h3><Layers size={17} /> Visualization controls</h3>
+        <div className="terrain-control-group"><label><span>Vertical exaggeration</span><strong>{exaggeration.toFixed(1)}x</strong></label><input type="range" min="0.5" max="2.5" step="0.1" value={exaggeration} onChange={(event) => setExaggeration(Number(event.target.value))} /></div>
+        <div className="terrain-control-group"><label>Legend</label><div className="terrain-legend">
+          {mode === "elevation" && <><p><i style={{ background: "#b6f5ed" }} /> Higher elevation</p><p><i style={{ background: "#59d9c1" }} /> Mid elevation</p><p><i style={{ background: "#176b70" }} /> Lower elevation</p></>}
+          {mode === "slope" && <><p><i style={{ background: "#56d6a0" }} /> Below 15°</p><p><i style={{ background: "#e5c76c" }} /> 15°–30°</p><p><i style={{ background: "#ff647c" }} /> Above 30°</p></>}
+          {mode === "aspect" && <p>North · East · South · West-facing classes are shown in distinct colours.</p>}
+          {mode === "vegetation" && <p>Green represents mapped ESA WorldCover 2021 tree-cover class 10. Other land cover is darkened.</p>}
+          
+        </div></div>
+        <label className="terrain-wireframe"><input type="checkbox" checked={wireframe} onChange={(event) => setWireframe(event.target.checked)} /> Wireframe terrain</label>
+        <button className="terrain-mode-button" type="button" onClick={() => { setMode("elevation"); setExaggeration(1.4); setWireframe(false); resetCamera(); }}><RotateCcw size={15} /> Reset view</button>
+        {projectError && <p className="terrain-inline-warning">{projectError}</p>}
       </div>
     </div>
-  );
+
+    <section className="terrain-analysis-panel">
+      <div className="terrain-section-heading"><div><span className="terrain-eyebrow">PROJECT INSPECTION</span><h2><Route size={21} /> Saved route elevation profile</h2><p>Select a route to inspect its elevation changes and sampled slope values.</p></div></div>
+      {routes.length > 0 ? <>
+        <label className="terrain-route-label" htmlFor="terrain-route-select">Saved route</label>
+        <select className="terrain-route-select" id="terrain-route-select" value={selectedRouteId} onChange={(event) => setSelectedRouteId(event.target.value)}>
+          {routes.map((route, index) => <option key={route.id ?? route.route_id ?? index} value={String(route.id ?? route.route_id ?? "")}>{route.route_name || route.name || `Saved route ${index + 1}`}</option>)}
+        </select>
+        {profile.length > 0 && profileStats ? <>
+          <div className="terrain-profile-stats"><div><span>ROUTE DISTANCE</span><strong>{profileStats.length >= 1000 ? `${(profileStats.length / 1000).toFixed(2)} km` : `${profileStats.length.toFixed(1)} m`}</strong></div><div><span>MIN ELEVATION</span><strong>{profileStats.min.toFixed(1)} m</strong></div><div><span>MAX ELEVATION</span><strong>{profileStats.max.toFixed(1)} m</strong></div><div><span>MEAN ELEVATION</span><strong>{profileStats.mean.toFixed(1)} m</strong></div><div><span>SAMPLED POINTS ≥15°</span><strong>{profileStats.steep} / {profileStats.slopeCount}</strong></div></div>
+          <div className="terrain-profile-chart"><svg viewBox="0 0 900 190" preserveAspectRatio="none" role="img" aria-label="Route elevation profile"><polyline points={profile.map((point, index) => { const min = Math.min(...profile.map((item) => item.elevation)); const max = Math.max(...profile.map((item) => item.elevation)); const x = profile.length < 2 ? 0 : index / (profile.length - 1) * 880 + 10; const y = 165 - ((point.elevation - min) / Math.max(max - min, 1)) * 135; return `${x},${y}`; }).join(" ")} fill="none" stroke="#62e5c4" strokeWidth="3" vectorEffect="non-scaling-stroke" /></svg><div><span>START</span><span>END</span></div></div>
+          <p className="terrain-profile-note">Profile is interpolated at approximately 25 m intervals, but elevations and slopes still resolve to the underlying ~90 m DEM cells. Red route sections indicate sampled slope values ≥15°. This is indicative, not an engineering-grade profile.</p>
+        </> : <p className="terrain-empty-state">The selected route has no usable LineString coordinates within the loaded DEM extent.</p>}
+      </> : <p className="terrain-empty-state">No saved routes found for this project. Create and save a route in Map Explorer first.</p>}
+    </section>
+
+    <section className="tree-impact-section">
+      <div className="tree-impact-heading"><div><span className="terrain-eyebrow">ENVIRONMENTAL BASELINE</span><h2><Leaf size={22} /> Tree-cover context</h2><p>District-wide sampled tree-cover baseline from ESA WorldCover 2021.</p></div><span className="tree-impact-status">{treeStats ? "RASTER LOADED" : "DATA UNAVAILABLE"}</span></div>
+      {treeStats ? <div className="tree-impact-grid"><div className="tree-impact-card"><span><Trees size={16} /> TREE-COVER SAMPLES</span><strong>{treeStats.trees.toLocaleString("en-IN")}</strong><small>Sampled tree-cover cells</small></div><div className="tree-impact-card"><span><Activity size={16} /> VALID SAMPLES</span><strong>{treeStats.valid.toLocaleString("en-IN")}</strong><small>Valid sampled cells</small></div><div className="tree-impact-card"><span><Layers size={16} /> TREE-COVER SHARE</span><strong>{treeStats.percentage.toFixed(2)}%</strong><small>Share of valid samples</small></div></div> : <p className="tree-impact-waiting">Tree-cover raster could not be loaded or sampled.</p>}
+      <div className="tree-impact-note"><Info size={17} /><span>This is a sampled district-wide baseline, not project-specific vegetation loss. Tree-cover class 10 is not a legal forest boundary and must not be interpreted as confirmed construction damage.</span></div>
+    </section>
+
+    <div className="terrain-info-grid"><div className="terrain-info-card"><span>REGION</span><strong>Wayanad</strong></div><div className="terrain-info-card"><span>ELEVATION SOURCE</span><strong>Copernicus DEM</strong></div><div className="terrain-info-card"><span>CONNECTED RASTERS</span><strong>DEM · Corrected slope · Corrected aspect · Tree cover</strong></div></div>
+    <div className="terrain-disclaimer"><Info size={17} /><span>Terrain is derived from the actual Copernicus DEM. Slope and aspect are sampled in EPSG:32643 using WGS84-to-UTM zone 43N coordinate conversion. The ~90 m terrain rasters are too coarse for engineering design or parcel-level conclusions. Tree cover is ESA WorldCover 2021 class 10, not a statutory forest layer. No water or hazard layer is represented in this 3D view; no landslide prediction is made.</span></div>
+  </div>;
 }
 
 export default TerrainExplorer;

@@ -1,0 +1,48 @@
+{
+    "study_region": "Wayanad, Kerala, India",
+    "analysis": "1km spatial aggregation of Sentinel-2 NDVI change",
+    "comparison": "2025-12-13 minus 2023-12-27",
+    "source_raster": "C:\\Users\\swath\\OneDrive\\Documents\\Ecospective\\ecospective\\data\\sentinel2\\processed\\NDVI_Change_2025_minus_2023.tif",
+    "source_crs": "EPSG:32643",
+    "grid_crs": "EPSG:32643",
+    "grid_size_metres": 1000,
+    "grid_dimensions": {
+        "width": 73,
+        "height": 59
+    },
+    "total_intersecting_cells": 2275,
+    "minimum_valid_coverage_percent": 50.0,
+    "exploratory_thresholds": {
+        "strong_decline_mean_ndvi_change_lte": -0.1,
+        "moderate_decline_mean_ndvi_change_lte": -0.05
+    },
+    "cells_with_sufficient_coverage": 2274,
+    "cells_with_insufficient_coverage": 1,
+    "estimated_valid_area_hectares": 210300.41,
+    "category_cell_counts": {
+        "small_or_near_zero_change": 2220,
+        "strong_ndvi_decline": 2,
+        "moderate_ndvi_decline": 50,
+        "ndvi_increase": 2,
+        "insufficient_valid_coverage": 1
+    },
+    "category_intersected_area_hectares": {
+        "small_or_near_zero_change": 206953.17,
+        "strong_ndvi_decline": 100.2,
+        "moderate_ndvi_decline": 4800.91,
+        "ndvi_increase": 146.69,
+        "insufficient_valid_coverage": 100.0
+    },
+    "interpretation_warning": [
+        "Grid-cell mean NDVI change is an exploratory spatial indicator.",
+        "Strong NDVI decline does not prove vegetation removal.",
+        "NDVI decline does not establish development causation.",
+        "Agriculture, seasonal variation, land management and other factors may affect NDVI.",
+        "The 1km aggregation smooths local variation and is not suitable for identifying individual construction sites.",
+        "Cells with less than the required valid coverage are not classified as reliable change categories."
+    ],
+    "outputs": {
+        "geojson": "C:\\Users\\swath\\OneDrive\\Documents\\Ecospective\\ecospective\\data\\sentinel2\\processed\\NDVI_Spatial_Grid.geojson",
+        "report": "C:\\Users\\swath\\OneDrive\\Documents\\Ecospective\\ecospective\\data\\sentinel2\\processed\\NDVI_Spatial_Analysis_Report.json"
+    }
+}

@@ -1,0 +1,84 @@
+{
+    "study_region": "Wayanad, Kerala, India",
+    "comparison": "2025-12-13 minus 2023-12-27",
+    "crs": "EPSG:32643",
+    "resolution_metres": [
+        10.0,
+        10.0
+    ],
+    "pixel_area_m2": 100.0,
+    "common_valid_pixels": 21030050,
+    "common_valid_area_hectares": 210300.5,
+    "ndvi_2023_mean_on_common_pixels": 0.4569876790046692,
+    "ndvi_2025_mean_on_common_pixels": 0.43759238719940186,
+    "mean_change_on_common_pixels": -0.01939529739320278,
+    "change_distribution": {
+        "valid_pixels": 21030050,
+        "mean": -0.019395295280724895,
+        "median": -0.018093496561050415,
+        "standard_deviation": 0.05304321647346813,
+        "minimum": -0.5682588219642639,
+        "maximum": 0.5192973017692566,
+        "percentiles": {
+            "1": -0.18324209839105607,
+            "5": -0.10001944154500961,
+            "10": -0.07382664084434509,
+            "25": -0.04406309127807617,
+            "50": -0.018093496561050415,
+            "75": 0.007372021675109863,
+            "90": 0.034295231103897095,
+            "95": 0.05583891570568089,
+            "99": 0.12831950664520342
+        },
+        "negative_change": {
+            "pixels": 14434841,
+            "percentage": 68.639
+        },
+        "positive_change": {
+            "pixels": 6594834,
+            "percentage": 31.359
+        },
+        "near_zero_change_within_0_05": {
+            "pixels": 15398948,
+            "percentage": 73.224
+        },
+        "exploratory_thresholds": {
+            "-0.2": {
+                "pixels": 159572,
+                "percentage": 0.759,
+                "area_hectares": 1595.72
+            },
+            "-0.1": {
+                "pixels": 1051991,
+                "percentage": 5.002,
+                "area_hectares": 10519.91
+            },
+            "-0.05": {
+                "pixels": 4377094,
+                "percentage": 20.814,
+                "area_hectares": 43770.94
+            },
+            "0.0": {
+                "pixels": 14434841,
+                "percentage": 68.639,
+                "area_hectares": 144348.41
+            },
+            "0.05": {
+                "pixels": 19776042,
+                "percentage": 94.037,
+                "area_hectares": 197760.42
+            },
+            "0.1": {
+                "pixels": 20663653,
+                "percentage": 98.258,
+                "area_hectares": 206636.53
+            },
+            "0.2": {
+                "pixels": 20981242,
+                "percentage": 99.768,
+                "area_hectares": 209812.42
+            }
+        }
+    },
+    "interpretation_warning": "Threshold areas are exploratory NDVI-change summaries, not verified vegetation-loss or development-impact areas. Two-date differences do not establish causation."
+}
