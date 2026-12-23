@@ -4,11 +4,11 @@ import React, { useState } from "react";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 
-import Dashboard from "./Pages/Dashboard";
-import MapExplorer from "./Pages/MapExplorer";
-import TerrainExplorer from "./Pages/TerrainExplorer";
-import ImpactSimulator from "./Pages/ImpactSimulator";
-import Reports from "./Pages/Reports";
+import Dashboard from "./pages/Dashboard";
+import MapExplorer from "./pages/MapExplorer";
+import TerrainExplorer from "./pages/TerrainExplorer";
+import ImpactSimulator from "./pages/ImpactSimulator";
+import Reports from "./pages/Reports";
 
 import "./App.css";
 
@@ -18,7 +18,7 @@ function App() {
   function renderPage() {
     switch (activePage) {
       case "Dashboard":
-        return <Dashboard />;
+        return <Dashboard setActivePage={setActivePage} />;
 
       case "Map Explorer":
         return <MapExplorer />;
@@ -33,7 +33,7 @@ function App() {
         return <Reports />;
 
       default:
-        return <Dashboard />;
+        return <Dashboard setActivePage={setActivePage} />;
     }
   }
 

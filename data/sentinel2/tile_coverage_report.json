@@ -1,0 +1,51 @@
+{
+    "district_area_km2": 2121.9511939027284,
+    "dates": {
+        "2023-12-27": {
+            "tiles": {
+                "T43PEN": {
+                    "intersection_area_km2": 331.9399533578448,
+                    "district_percentage": 15.64314741600325
+                },
+                "T43PEP": {
+                    "intersection_area_km2": 493.5805055001412,
+                    "district_percentage": 23.260690769816417
+                },
+                "T43PFN": {
+                    "intersection_area_km2": 1310.2885865564815,
+                    "district_percentage": 61.74923298525904
+                },
+                "T43PFP": {
+                    "intersection_area_km2": 1074.6419664076682,
+                    "district_percentage": 50.644047303989524
+                }
+            },
+            "combined_coverage_km2": 2121.9511505181913,
+            "uncovered_area_km2": 0.0,
+            "coverage_percentage": 99.99999795544133
+        },
+        "2025-12-13": {
+            "tiles": {
+                "T43PEN": {
+                    "intersection_area_km2": 331.9399533578448,
+                    "district_percentage": 15.64314741600325
+                },
+                "T43PEP": {
+                    "intersection_area_km2": 493.5805055001412,
+                    "district_percentage": 23.260690769816417
+                },
+                "T43PFN": {
+                    "intersection_area_km2": 1310.2885865564895,
+                    "district_percentage": 61.74923298525942
+                },
+                "T43PFP": {
+                    "intersection_area_km2": 1074.6419664076684,
+                    "district_percentage": 50.64404730398954
+                }
+            },
+            "combined_coverage_km2": 2121.951150518199,
+            "uncovered_area_km2": 0.0,
+            "coverage_percentage": 99.9999979554417
+        }
+    }
+}

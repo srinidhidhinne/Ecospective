@@ -12,6 +12,8 @@
   "dependencies": {
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "georaster": "^1.6.0",
+    "georaster-layer-for-leaflet": "^4.1.2",
     "geotiff": "^3.0.5",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.88.0",

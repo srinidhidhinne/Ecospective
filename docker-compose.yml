@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: ecospective-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ecospective
+      POSTGRES_USER: ecospective
+      POSTGRES_PASSWORD: ecospective_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - ecospective_postgres_data:/var/lib/postgresql/data
+      - ./docker/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecospective -d ecospective"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ecospective_postgres_data:
