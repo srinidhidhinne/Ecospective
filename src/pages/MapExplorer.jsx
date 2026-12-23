@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import parseGeoraster from "georaster";
 import GeoRasterLayer from "georaster-layer-for-leaflet";
 
@@ -39,11 +39,112 @@ import {
   createProject,
   listProjects,
   analyzeRoute,
+  generateRouteRedesign,
   getSavedRoutes
 } from "../services/api";
 
+import {
+  fetchRasterArrayBuffer,
+  getCachedRaster
+} from "../utils/rasterCache";
+
+const TREE_COVER_RASTER_URL =
+  "/data/Wayanad_TreeCover_Aligned.tif";
+
+function loadTreeCoverGeoraster() {
+  return getCachedRaster(
+    `georaster:${TREE_COVER_RASTER_URL}`,
+    async function () {
+      const arrayBuffer = await fetchRasterArrayBuffer(
+        TREE_COVER_RASTER_URL
+      );
+      const raster = await parseGeoraster(arrayBuffer);
+
+      if (!raster || !raster.values || !raster.values[0]) {
+        throw new Error(
+          "The GeoTIFF does not contain a readable raster band."
+        );
+      }
+
+      return raster;
+    }
+  );
+}
+
 const WAYANAD_CENTER = [11.6854, 76.132];
 const STORAGE_KEY = "ecospectiveDevelopmentBoundary";
+const PROJECT_SELECTED_EVENT = "ecospective-project-selected";
+
+function isValidProjectId(value) {
+  if (value === null || value === undefined || typeof value === "boolean") {
+    return false;
+  }
+
+  const normalized = String(value).trim();
+  if (!normalized || !/^\d+$/.test(normalized)) {
+    return false;
+  }
+
+  const numericId = Number(normalized);
+  return Number.isSafeInteger(numericId) && numericId > 0;
+}
+
+function clearBoundaryStorage() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (error) {
+    console.error("Unable to clear saved boundary:", error);
+  }
+
+  window.dispatchEvent(new Event(PROJECT_SELECTED_EVENT));
+}
+
+function syncBoundaryToStorage({
+  projectId,
+  points,
+  region,
+  createdAt
+}) {
+  if (
+    !isValidProjectId(projectId) ||
+    !Array.isArray(points) ||
+    points.length < 3
+  ) {
+    clearBoundaryStorage();
+    return false;
+  }
+
+  const areaSqM = calculateArea(points);
+  const formattedRegion =
+    typeof region === "string" && region.trim()
+      ? region.includes("Kerala")
+        ? region.trim()
+        : `${region.trim()}, Kerala, India`
+      : "Wayanad, Kerala, India";
+
+  const boundaryData = {
+    points: points,
+    areaSquareMeters: areaSqM,
+    areaHectares: areaSqM / 10000,
+    areaSquareKm: areaSqM / 1000000,
+    createdAt: createdAt || new Date().toISOString(),
+    region: formattedRegion,
+    projectId: Number(String(projectId).trim())
+  };
+
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(boundaryData)
+    );
+  } catch (error) {
+    console.error("Unable to save boundary to localStorage:", error);
+    return false;
+  }
+
+  window.dispatchEvent(new Event(PROJECT_SELECTED_EVENT));
+  return true;
+}
 
 const WAYANAD_VIEWBOX = "75.70,11.98,76.55,11.40";
 
@@ -58,6 +159,13 @@ const ROUTE_COLORS = [
   "#bd83dc",
   "#e2c04d",
   "#54b88b"
+];
+
+const REDESIGN_ORIGINAL_COLOR = "#f8fafc";
+const REDESIGN_ALTERNATIVE_COLORS = [
+  "#22d3ee",
+  "#ff5cf0",
+  "#b6ff5c"
 ];
 
 const MAP_LAYERS = {
@@ -682,6 +790,1268 @@ function RouteComparisonTable({ routes }) {
   );
 }
 
+/* ENVIRONMENTAL-AWARE ROAD REDESIGN STUDIO */
+
+function convertRedesignGeometry(geometry) {
+  if (!geometry || !Array.isArray(geometry.coordinates)) {
+    return null;
+  }
+
+  function convertCoordinate(coordinate) {
+    if (!Array.isArray(coordinate) || coordinate.length < 2) {
+      return null;
+    }
+
+    const longitude = Number(coordinate[0]);
+    const latitude = Number(coordinate[1]);
+
+    if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+      return null;
+    }
+
+    return [latitude, longitude];
+  }
+
+  if (geometry.type === "LineString") {
+    const points = geometry.coordinates
+      .map(convertCoordinate)
+      .filter(Boolean);
+
+    return points.length >= 2 ? points : null;
+  }
+
+  if (geometry.type === "MultiLineString") {
+    const lines = geometry.coordinates
+      .map(function (line) {
+        if (!Array.isArray(line)) {
+          return [];
+        }
+
+        return line.map(convertCoordinate).filter(Boolean);
+      })
+      .filter(function (line) {
+        return line.length >= 2;
+      });
+
+    return lines.length > 0 ? lines : null;
+  }
+
+  return null;
+}
+
+function formatMetres(value) {
+  if (value === null || value === undefined) {
+    return "Unavailable";
+  }
+
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return "Unavailable";
+  }
+
+  return `${number.toFixed(2)} m`;
+}
+
+function formatDecimal(value, digits = 2) {
+  if (value === null || value === undefined) {
+    return "Unavailable";
+  }
+
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return "Unavailable";
+  }
+
+  return number.toFixed(digits);
+}
+
+function formatSignedMetres(value) {
+  if (value === null || value === undefined) {
+    return "Unavailable";
+  }
+
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return "Unavailable";
+  }
+
+  const sign = number > 0 ? "+" : "";
+  return `${sign}${number.toFixed(2)} m`;
+}
+
+function formatSignedPercentage(value) {
+  if (value === null || value === undefined) {
+    return "Unavailable";
+  }
+
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return "Unavailable";
+  }
+
+  const sign = number > 0 ? "+" : "";
+  return `${sign}${number.toFixed(2)}%`;
+}
+
+function getRedesignRoutes(result) {
+  if (!result) {
+    return [];
+  }
+
+  if (Array.isArray(result.routes) && result.routes.length > 0) {
+    return result.routes;
+  }
+
+  const routes = [];
+
+  if (result.original_route) {
+    routes.push(result.original_route);
+  }
+
+  if (Array.isArray(result.alternatives)) {
+    routes.push(...result.alternatives);
+  }
+
+  return routes;
+}
+
+function getRedesignMapRoutes(result) {
+  if (!result) {
+    return [];
+  }
+
+  const mapRoutes = [];
+  const original =
+    result.original_route ||
+    getRedesignRoutes(result).find(function (route) {
+      return route.role === "original";
+    });
+
+  const originalPoints = original
+    ? convertRedesignGeometry(original.route_geometry)
+    : null;
+
+  if (original && originalPoints) {
+    mapRoutes.push({
+      key: "redesign-original",
+      label: original.route_name || "Original route",
+      roleLabel: "Original saved route",
+      color: REDESIGN_ORIGINAL_COLOR,
+      points: originalPoints,
+      route: original
+    });
+  }
+
+  const alternatives = Array.isArray(result.alternatives)
+    ? result.alternatives
+    : [];
+
+  alternatives.forEach(function (alternative, index) {
+    const points = convertRedesignGeometry(alternative.route_geometry);
+
+    if (!points) {
+      return;
+    }
+
+    mapRoutes.push({
+      key: `redesign-alternative-${
+        alternative.route_id || index + 1
+      }-${index}`,
+      label: alternative.route_name || `Alternative ${index + 1}`,
+      roleLabel: "Generated alternative",
+      color:
+        REDESIGN_ALTERNATIVE_COLORS[
+          index % REDESIGN_ALTERNATIVE_COLORS.length
+        ],
+      points: points,
+      route: alternative
+    });
+  });
+
+  return mapRoutes;
+}
+
+function getRedesignRouteColor(route, index, routes) {
+  if (route.role === "original") {
+    return REDESIGN_ORIGINAL_COLOR;
+  }
+
+  const alternatives = routes.filter(function (item) {
+    return item.role !== "original";
+  });
+  const alternativeIndex = alternatives.findIndex(function (item) {
+    return (
+      item.route_name === route.route_name &&
+      item.role === route.role
+    );
+  });
+
+  const colorIndex =
+    alternativeIndex >= 0 ? alternativeIndex : Math.max(0, index - 1);
+
+  return (
+    REDESIGN_ALTERNATIVE_COLORS[
+      colorIndex % REDESIGN_ALTERNATIVE_COLORS.length
+    ]
+  );
+}
+
+function getRedesignCandidateStatus(route, ranking) {
+  const status = ranking ? ranking.ranking_status : null;
+  const isOriginal = route.role === "original";
+
+  if (status === "winner_selected" && ranking.winner) {
+    if (
+      ranking.winner.route_name === route.route_name &&
+      ranking.winner.route_role === route.role
+    ) {
+      return "Lowest screening index - selected candidate";
+    }
+
+    return isOriginal
+      ? "Original route - not selected"
+      : "Alternative - not selected";
+  }
+
+  if (
+    status === "tie" &&
+    Array.isArray(ranking.tied_candidates) &&
+    ranking.tied_candidates.includes(route.route_name)
+  ) {
+    return "Tied lowest screening index";
+  }
+
+  if (status === "insufficient_coverage") {
+    return "Not ranked - insufficient data coverage";
+  }
+
+  if (status === "incomparable_coverage") {
+    return "Not ranked - coverage not comparable";
+  }
+
+  if (status === "no_alternatives") {
+    return isOriginal
+      ? "Original route only - no alternatives"
+      : "Not ranked";
+  }
+
+  if (status === "tie") {
+    return "Not selected - tie";
+  }
+
+  return "Not ranked";
+}
+
+const ANALYST_CLASSIFICATION_LABELS = {
+  measured_result: "Measured evidence",
+  calculated_indicator: "Calculated indicator",
+  deterministic_rule_interpretation:
+    "Deterministic rule interpretation",
+  data_limitation: "Data limitation",
+  ai_generated_interpretation:
+    "AI-generated interpretation - not measured evidence"
+};
+
+function RedesignAnalystCitations({ item }) {
+  const evidence = Array.isArray(item?.evidence) ? item.evidence : [];
+
+  if (evidence.length === 0) {
+    return null;
+  }
+
+  const shown = evidence.slice(0, 5);
+  const remaining = evidence.length - shown.length;
+
+  return (
+    <div className="redesign-analyst-citations">
+      <span className="redesign-analyst-citations-label">
+        Evidence citations:
+      </span>
+      <ul>
+        {shown.map(function (entry, index) {
+          return (
+            <li key={`${entry.id || entry.label}-${index}`}>
+              <strong>{entry.label || entry.id}</strong>
+              {entry.value !== null && entry.value !== undefined
+                ? `: ${entry.value}`
+                : ""}
+              {entry.unit ? ` ${entry.unit}` : ""}
+            </li>
+          );
+        })}
+
+        {remaining > 0 && (
+          <li>+{remaining} more cited value(s)</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function RedesignAnalystItemList({ items }) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return (
+      <p className="redesign-analyst-empty">
+        No evidence-linked items were returned for this section.
+      </p>
+    );
+  }
+
+  return (
+    <ul className="redesign-analyst-list">
+      {items.map(function (item, index) {
+        const classification =
+          ANALYST_CLASSIFICATION_LABELS[item.classification] ||
+          "Evidence-linked interpretation";
+
+        return (
+          <li
+            className="redesign-analyst-item"
+            key={`${item.statement}-${index}`}
+          >
+            {item.section_label && (
+              <span className="redesign-analyst-item-section">
+                {item.section_label}
+              </span>
+            )}
+            <p>{item.statement}</p>
+            <span
+              className={`redesign-analyst-classification redesign-analyst-classification-${
+                item.classification || "unknown"
+              }`}
+            >
+              {classification}
+            </span>
+            <RedesignAnalystCitations item={item} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function RedesignAnalystPanel({ analyst }) {
+  if (!analyst) {
+    return null;
+  }
+
+  const source = analyst.explanation_source || {};
+  const generativeAiUsed = analyst.generative_ai_used === true;
+  const aiItems = Array.isArray(analyst.ai_generated_interpretations)
+    ? analyst.ai_generated_interpretations
+    : [];
+  const candidates = Array.isArray(analyst.candidate_tradeoffs)
+    ? analyst.candidate_tradeoffs
+    : [];
+  const basis = analyst.evidence_basis || {};
+  const limitations = Array.isArray(analyst.limitations)
+    ? analyst.limitations
+    : [];
+
+  return (
+    <div
+      className={`redesign-analyst-panel ${
+        generativeAiUsed
+          ? "redesign-analyst-panel-ai"
+          : "redesign-analyst-panel-fallback"
+      }`}
+    >
+      <div className="redesign-section-heading">
+        <span className="map-topbar-label">
+          OPTIONAL EVIDENCE-GROUNDED ANALYST
+        </span>
+        <h4>Environmental Analysis and Candidate Trade-offs</h4>
+        <p>
+          This panel interprets the redesign engine response. It does not
+          change route geometries, measured values, screening indices or the
+          candidate ranking.
+        </p>
+      </div>
+
+      <div
+        className={`redesign-analyst-source ${
+          generativeAiUsed
+            ? "redesign-analyst-source-ai"
+            : "redesign-analyst-source-fallback"
+        }`}
+        role="status"
+      >
+        <div className="redesign-analyst-source-header">
+          <div>
+            <span className="redesign-analyst-source-label">
+              EXPLANATION SOURCE
+            </span>
+            <strong>
+              {source.label ||
+                (generativeAiUsed
+                  ? "AI-generated interpretation"
+                  : "Deterministic evidence-based fallback")}
+            </strong>
+          </div>
+
+          <span className="redesign-analyst-source-badge">
+            {generativeAiUsed
+              ? "AI-GENERATED - NOT MEASURED EVIDENCE"
+              : "DETERMINISTIC FALLBACK - NO GENERATIVE AI"}
+          </span>
+        </div>
+
+        {source.note && <p>{source.note}</p>}
+
+        {!generativeAiUsed && analyst.fallback_reason && (
+          <p className="redesign-analyst-fallback-reason">
+            Fallback reason: {analyst.fallback_reason}
+          </p>
+        )}
+      </div>
+
+      <div className="redesign-analyst-basis">
+        <strong>Read-only evidence basis</strong>
+        <p>
+          {basis.note ||
+            "The analyst is read-only and cannot change route geometries, measurements, screening indices or ranking."}
+        </p>
+        <span>
+          Source: {basis.source || "Route redesign engine response only"}
+        </span>
+        <span>
+          Ranking status: {basis.ranking_status || "Unavailable"} | Winner:{
+            " "}
+          {basis.winner?.route_name || "No winner selected"}
+        </span>
+        <span>
+          AI can change ranking: {basis.ai_can_modify_ranking === true ? "Yes" : "No"}{" "}
+          | AI can change measurements:{" "}
+          {basis.ai_can_modify_measurements === true ? "Yes" : "No"}
+        </span>
+      </div>
+
+      {generativeAiUsed && aiItems.length > 0 && (
+        <section className="redesign-analyst-section redesign-analyst-ai-interpretations">
+          <div className="redesign-analyst-section-header">
+            <h5>AI-generated interpretation</h5>
+            <span className="redesign-analyst-not-measured">
+              NOT MEASURED EVIDENCE
+            </span>
+          </div>
+          <p className="redesign-analyst-section-note">
+            The text below comes from the configured AI provider. It is not a
+            measurement, probability, confidence score or validated
+            prediction.
+          </p>
+          <RedesignAnalystItemList items={aiItems} />
+        </section>
+      )}
+
+      <section className="redesign-analyst-section">
+        <div className="redesign-analyst-section-header">
+          <h5>Why the ranking result is as it is</h5>
+          <span className="redesign-analyst-not-measured">
+            MEASURED AND CALCULATED EVIDENCE
+          </span>
+        </div>
+        <RedesignAnalystItemList items={analyst.ranking_explanation} />
+      </section>
+
+      <section className="redesign-analyst-section">
+        <div className="redesign-analyst-section-header">
+          <h5>Candidate trade-offs</h5>
+          <span className="redesign-analyst-not-measured">
+            MEASURED AND CALCULATED EVIDENCE
+          </span>
+        </div>
+
+        {candidates.length > 0 ? (
+          <div className="redesign-analyst-candidates">
+            {candidates.map(function (candidate, index) {
+              return (
+                <div
+                  className="redesign-analyst-candidate"
+                  key={`${candidate.route_role}-${candidate.route_name}-${index}`}
+                >
+                  <div className="redesign-analyst-candidate-header">
+                    <div>
+                      <strong>{candidate.route_name}</strong>
+                      <span>
+                        {candidate.route_role === "original"
+                          ? "Original saved route"
+                          : "Generated alternative"}
+                      </span>
+                    </div>
+                    <span className="redesign-analyst-candidate-index">
+                      Index:{" "}
+                      {candidate.screening_index === null ||
+                      candidate.screening_index === undefined
+                        ? "Unavailable"
+                        : formatDecimal(candidate.screening_index, 2)}
+                    </span>
+                  </div>
+
+                  {candidate.length_tradeoff && (
+                    <p className="redesign-analyst-candidate-length">
+                      {candidate.length_tradeoff}
+                    </p>
+                  )}
+
+                  <div className="redesign-analyst-tradeoff-grid">
+                    <div>
+                      <span className="redesign-analyst-tradeoff-label">
+                        Environmental advantages
+                      </span>
+                      {Array.isArray(candidate.advantages) &&
+                      candidate.advantages.length > 0 ? (
+                        <ul>
+                          {candidate.advantages.map(function (item) {
+                            return <li key={item}>{item}</li>;
+                          })}
+                        </ul>
+                      ) : (
+                        <p>No clear mapped advantage identified.</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <span className="redesign-analyst-tradeoff-label">
+                        Environmental disadvantages
+                      </span>
+                      {Array.isArray(candidate.disadvantages) &&
+                      candidate.disadvantages.length > 0 ? (
+                        <ul>
+                          {candidate.disadvantages.map(function (item) {
+                            return <li key={item}>{item}</li>;
+                          })}
+                        </ul>
+                      ) : (
+                        <p>No clear mapped disadvantage identified.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {Array.isArray(candidate.uncertainties) &&
+                    candidate.uncertainties.length > 0 && (
+                      <div className="redesign-analyst-candidate-uncertainties">
+                        <span className="redesign-analyst-tradeoff-label">
+                          Uncertainties
+                        </span>
+                        <ul>
+                          {candidate.uncertainties.map(function (item) {
+                            return <li key={item}>{item}</li>;
+                          })}
+                        </ul>
+                      </div>
+                    )}
+
+                  <RedesignAnalystCitations item={candidate} />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="redesign-analyst-empty">
+            No candidate trade-offs were returned.
+          </p>
+        )}
+      </section>
+
+      <section className="redesign-analyst-section">
+        <div className="redesign-analyst-section-header">
+          <h5>Route length trade-offs</h5>
+          <span className="redesign-analyst-not-measured">
+            MEASURED AND CALCULATED EVIDENCE
+          </span>
+        </div>
+        <RedesignAnalystItemList items={analyst.route_length_tradeoffs} />
+      </section>
+
+      <section className="redesign-analyst-section">
+        <div className="redesign-analyst-section-header">
+          <h5>Uncertainties and missing environmental data</h5>
+          <span className="redesign-analyst-not-measured">
+            DATA LIMITATIONS
+          </span>
+        </div>
+        <RedesignAnalystItemList
+          items={analyst.uncertainties_and_missing_data}
+        />
+      </section>
+
+      <section className="redesign-analyst-section">
+        <div className="redesign-analyst-section-header">
+          <h5>Mitigation and further investigation</h5>
+          <span className="redesign-analyst-not-measured">
+            DETERMINISTIC RULE INTERPRETATION
+          </span>
+        </div>
+        <RedesignAnalystItemList
+          items={analyst.mitigation_recommendations}
+        />
+      </section>
+
+      {limitations.length > 0 && (
+        <section className="redesign-analyst-section">
+          <div className="redesign-analyst-section-header">
+            <h5>Interpretation limits</h5>
+          </div>
+          <ul className="redesign-analyst-limits">
+            {limitations.map(function (limitation) {
+              return <li key={limitation}>{limitation}</li>;
+            })}
+          </ul>
+        </section>
+      )}
+
+      {analyst.disclaimer && (
+        <p className="redesign-analyst-disclaimer">
+          {analyst.disclaimer}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RedesignComparisonTable({ result }) {
+  const routes = getRedesignRoutes(result);
+  const ranking = result.ranking || {};
+  const tradeoffs = Array.isArray(ranking.route_length_tradeoffs)
+    ? ranking.route_length_tradeoffs
+    : [];
+
+  if (routes.length === 0) {
+    return null;
+  }
+
+  function getTradeoff(route) {
+    return (
+      tradeoffs.find(function (item) {
+        return (
+          item.route_role === route.role &&
+          item.route_name === route.route_name
+        );
+      }) || null
+    );
+  }
+
+  function formatScreeningIndex(route) {
+    if (
+      route.screening_index !== null &&
+      route.screening_index !== undefined &&
+      Number.isFinite(Number(route.screening_index))
+    ) {
+      return Number(route.screening_index).toFixed(2);
+    }
+
+    if (route.screening_coverage_adequate === false) {
+      return "Insufficient coverage";
+    }
+
+    return "Unavailable";
+  }
+
+  function formatLengthTradeoff(route) {
+    if (route.role === "original") {
+      return "Original baseline";
+    }
+
+    const tradeoff = getTradeoff(route);
+
+    if (!tradeoff) {
+      return "Unavailable";
+    }
+
+    return `${formatSignedMetres(
+      tradeoff.length_difference_from_original_metres
+    )} (${formatSignedPercentage(
+      tradeoff.length_difference_from_original_percent
+    )}) vs original`;
+  }
+
+  const comparisonRows = [
+    {
+      label: "Ranking / candidate status",
+      getValue: function (route) {
+        return getRedesignCandidateStatus(route, ranking);
+      }
+    },
+    {
+      label: "Route length (m)",
+      getValue: function (route) {
+        return (
+          <span className="redesign-length-value">
+            <strong>{formatMetres(route.route_length_metres)}</strong>
+            <small>{formatLengthTradeoff(route)}</small>
+          </span>
+        );
+      }
+    },
+    {
+      label: "Route length trade-off vs original",
+      getValue: function (route) {
+        if (route.role === "original") {
+          return "Original baseline";
+        }
+
+        const tradeoff = getTradeoff(route);
+
+        if (!tradeoff) {
+          return "Unavailable";
+        }
+
+        return `${formatSignedMetres(
+          tradeoff.length_difference_from_original_metres
+        )} (${formatSignedPercentage(
+          tradeoff.length_difference_from_original_percent
+        )})`;
+      }
+    },
+    {
+      label: "Tree-cover overlap (%)",
+      getValue: function (route) {
+        return formatPercentage(route.tree_cover_overlap_percentage);
+      }
+    },
+    {
+      label: "Tree-cover overlap (m)",
+      getValue: function (route) {
+        return formatMetres(route.tree_cover_overlap_length_metres);
+      }
+    },
+    {
+      label: "Steep-slope overlap (%)",
+      getValue: function (route) {
+        return formatPercentage(route.steep_slope_overlap_percentage);
+      }
+    },
+    {
+      label: "Steep-slope overlap (m)",
+      getValue: function (route) {
+        return formatMetres(route.steep_slope_overlap_length_metres);
+      }
+    },
+    {
+      label: "Nearest mapped river distance",
+      getValue: function (route) {
+        if (route.water_proximity_available === false) {
+          return "Unavailable";
+        }
+
+        return formatDistance(route.nearest_mapped_river_distance_metres);
+      }
+    },
+    {
+      label: "Mapped river intersections",
+      getValue: function (route) {
+        if (route.water_proximity_available === false) {
+          return "Unavailable";
+        }
+
+        return formatCount(route.mapped_river_intersection_count);
+      }
+    },
+    {
+      label: "Negative NDVI change overlap (%)",
+      getValue: function (route) {
+        if (route.ndvi_change_data_coverage_percentage === 0) {
+          return "Insufficient coverage";
+        }
+
+        return formatPercentage(
+          route.negative_ndvi_change_overlap_percentage
+        );
+      }
+    },
+    {
+      label: "Negative NDVI change overlap (m)",
+      getValue: function (route) {
+        if (route.ndvi_change_data_coverage_percentage === 0) {
+          return "Insufficient coverage";
+        }
+
+        return formatMetres(
+          route.negative_ndvi_change_overlap_length_metres
+        );
+      }
+    },
+    {
+      label: "Mean NDVI change",
+      getValue: function (route) {
+        if (route.ndvi_change_data_coverage_percentage === 0) {
+          return "Insufficient coverage";
+        }
+
+        return formatDecimal(route.mean_ndvi_change_along_route, 4);
+      }
+    },
+    {
+      label: "NDVI valid-data coverage (%)",
+      getValue: function (route) {
+        return formatPercentage(
+          route.ndvi_change_data_coverage_percentage
+        );
+      }
+    },
+    {
+      label: "Tree-cover data coverage (%)",
+      getValue: function (route) {
+        return formatPercentage(
+          route.tree_cover_data_coverage_percentage
+        );
+      }
+    },
+    {
+      label: "Steep-slope data coverage (%)",
+      getValue: function (route) {
+        return formatPercentage(
+          route.steep_slope_data_coverage_percentage
+        );
+      }
+    },
+    {
+      label: "Heuristic screening index (0-100)",
+      getValue: function (route) {
+        return formatScreeningIndex(route);
+      }
+    }
+  ];
+
+  return (
+    <div className="redesign-comparison-wrapper">
+      <div className="redesign-section-heading">
+        <span className="map-topbar-label">ENVIRONMENTAL COMPARISON</span>
+        <h4>Original Route and Generated Alternatives</h4>
+        <p>
+          Values come directly from the redesign engine response. Missing
+          measurements are not shown as zero. The screening index is a
+          heuristic comparison measure under documented weights, not
+          measured environmental risk or a machine-learning prediction.
+        </p>
+      </div>
+
+      <div className="route-comparison-table-scroll">
+        <table className="route-comparison-table redesign-comparison-table">
+          <thead>
+            <tr>
+              <th scope="col">Environmental indicator</th>
+
+              {routes.map(function (route, index) {
+                return (
+                  <th
+                    scope="col"
+                    key={`${route.role}-${route.route_name}-${index}`}
+                  >
+                    <span
+                      className="comparison-route-marker"
+                      style={{
+                        backgroundColor: getRedesignRouteColor(
+                          route,
+                          index,
+                          routes
+                        )
+                      }}
+                    />
+
+                    {route.route_name ||
+                      (route.role === "original"
+                        ? "Original route"
+                        : `Alternative ${index}`)}
+
+                    <span className="redesign-route-role">
+                      {route.role === "original"
+                        ? "ORIGINAL"
+                        : "GENERATED ALTERNATIVE"}
+                    </span>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+
+          <tbody>
+            {comparisonRows.map(function (row) {
+              return (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+
+                  {routes.map(function (route, index) {
+                    return (
+                      <td
+                        key={`${route.role}-${route.route_name}-${index}`}
+                      >
+                        {row.getValue(route)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="route-comparison-footnote">
+        The heuristic screening index combines tree-cover overlap, steep-slope
+        overlap, negative NDVI change overlap and mapped river proximity on a
+        provisional 0 to 100 scale. Lower values mean less mapped overlap or
+        proximity under the documented weights. Route length is shown
+        separately and is not part of the index. No route is certified safe,
+        legally compliant or environmentally approved.
+      </p>
+    </div>
+  );
+}
+
+function RedesignRankingSummary({ result }) {
+  const ranking = result.ranking || {};
+  const status = ranking.ranking_status;
+  const winner = ranking.winner;
+  const definition = ranking.screening_index_definition || {};
+  const tradeoffs = Array.isArray(ranking.route_length_tradeoffs)
+    ? ranking.route_length_tradeoffs
+    : [];
+  const winnerTradeoff = winner
+    ? tradeoffs.find(function (item) {
+        return (
+          item.route_name === winner.route_name &&
+          item.route_role === winner.route_role
+        );
+      })
+    : null;
+
+  return (
+    <div className="redesign-ranking-panel">
+      <div className="redesign-section-heading">
+        <span className="map-topbar-label">CANDIDATE SELECTION</span>
+        <h4>Lowest-Screening-Index Candidate</h4>
+      </div>
+
+      {status === "winner_selected" && winner ? (
+        <div className="redesign-winner-card">
+          <span className="redesign-winner-label">
+            Backend-confirmed lowest-heuristic-screening-index candidate
+          </span>
+          <strong>{winner.route_name}</strong>
+          <span>
+            Screening index: {formatDecimal(winner.screening_index, 2)}
+            {" | "}
+            Route length: {formatMetres(winner.route_length_metres)}
+          </span>
+
+          {winnerTradeoff && (
+            <span>
+              Length trade-off vs original:{" "}
+              {formatSignedMetres(
+                winnerTradeoff.length_difference_from_original_metres
+              )}{" "}
+              ({formatSignedPercentage(
+                winnerTradeoff.length_difference_from_original_percent
+              )})
+            </span>
+          )}
+
+          {ranking.reason && <p>{ranking.reason}</p>}
+        </div>
+      ) : (
+        <div className="redesign-no-winner-card">
+          <strong>No lowest-index candidate was selected.</strong>
+          <p>
+            {ranking.reason ||
+              "The backend did not confirm a winner for these routes."}
+          </p>
+
+          {status === "tie" &&
+            Array.isArray(ranking.tied_candidates) &&
+            ranking.tied_candidates.length > 0 && (
+              <p>
+                Tied candidates: {ranking.tied_candidates.join(", ")}
+              </p>
+            )}
+        </div>
+      )}
+
+      {Array.isArray(ranking.notes) && ranking.notes.length > 0 && (
+        <ul className="redesign-ranking-notes">
+          {ranking.notes.map(function (note) {
+            return <li key={note}>{note}</li>;
+          })}
+        </ul>
+      )}
+
+      {definition.interpretation && (
+        <p className="redesign-ranking-definition">
+          {definition.name || "Heuristic screening index"}:{" "}
+          {definition.interpretation}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RedesignEvidencePanel({ result }) {
+  const configuration = result.configuration || {};
+  const datasets = configuration.dataset_resolution || {};
+  const coverage = configuration.coverage_summary || {};
+  const ranking = result.ranking || {};
+  const definition = ranking.screening_index_definition || {};
+  const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+  const limitations = Array.isArray(result.limitations)
+    ? result.limitations
+    : [];
+  const rankingNotes = Array.isArray(ranking.notes) ? ranking.notes : [];
+  const routes = getRedesignRoutes(result);
+  const coverageIssues = [];
+
+  routes.forEach(function (route) {
+    (route.screening_coverage_issues || []).forEach(function (issue) {
+      const label = `${route.route_name || "Route"}: ${issue}`;
+
+      if (!coverageIssues.includes(label)) {
+        coverageIssues.push(label);
+      }
+    });
+  });
+
+  const datasetOrder = [
+    { key: "tree_cover", label: "Tree cover" },
+    { key: "steep_slope", label: "Steep slope (90 m)" },
+    { key: "negative_ndvi_change", label: "Negative NDVI change" },
+    { key: "river_proximity", label: "Mapped rivers (HydroRIVERS)" }
+  ];
+
+  const allDatasetLimitations = [];
+
+  datasetOrder.forEach(function (entry) {
+    const info = datasets[entry.key] || {};
+
+    (info.limitations || []).forEach(function (item) {
+      if (!allDatasetLimitations.includes(item)) {
+        allDatasetLimitations.push(item);
+      }
+    });
+  });
+
+  return (
+    <div className="redesign-evidence-panel">
+      <div className="redesign-section-heading">
+        <span className="map-topbar-label">
+          EVIDENCE, COVERAGE AND LIMITATIONS
+        </span>
+        <h4>Datasets, Data Coverage and Interpretation Limits</h4>
+      </div>
+
+      <div className="redesign-dataset-grid">
+        {datasetOrder.map(function (entry) {
+          const info = datasets[entry.key];
+
+          if (!info) {
+            return (
+              <div className="redesign-dataset-card" key={entry.key}>
+                <strong>{entry.label}</strong>
+                <span>Dataset metadata unavailable.</span>
+              </div>
+            );
+          }
+
+          const resolution = Array.isArray(info.raster_resolution_metres)
+            ? info.raster_resolution_metres.join(" x ") + " m"
+            : null;
+          const observationDates = info.observation_dates || null;
+
+          return (
+            <div className="redesign-dataset-card" key={entry.key}>
+              <strong>{entry.label}</strong>
+              <span>
+                Dataset:{" "}
+                {info.source_file || info.source || "Unavailable"}
+              </span>
+
+              <span>
+                Spatial resolution:{" "}
+                {resolution ||
+                  (entry.key === "river_proximity"
+                    ? "Vector river lines (PostGIS)"
+                    : "Unavailable")}
+              </span>
+
+              <span>
+                Observation dates:{" "}
+                {observationDates && observationDates.earlier
+                  ? `${observationDates.earlier} to ${
+                      observationDates.later || "later date"
+                    }`
+                  : "Not provided in this response"}
+              </span>
+
+              <span>
+                Status:{" "}
+                {info.available === false
+                  ? "Unavailable" + (info.error ? ` (${info.error})` : "")
+                  : "Available"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="redesign-evidence-block">
+        <h5>Data coverage</h5>
+        <div className="redesign-coverage-grid">
+          <div>
+            <span>Boundary grid cells</span>
+            <strong>
+              {formatCount(coverage.boundary_grid_cell_count)}
+            </strong>
+          </div>
+
+          <div>
+            <span>Tree-cover coverage</span>
+            <strong>
+              {formatPercentage(coverage.tree_cover_coverage_percent)}
+            </strong>
+          </div>
+
+          <div>
+            <span>Steep-slope coverage</span>
+            <strong>
+              {formatPercentage(coverage.steep_slope_coverage_percent)}
+            </strong>
+          </div>
+
+          <div>
+            <span>NDVI-change coverage</span>
+            <strong>
+              {formatPercentage(coverage.ndvi_change_coverage_percent)}
+            </strong>
+          </div>
+
+          <div>
+            <span>Tree-cover missing cells</span>
+            <strong>
+              {formatCount(coverage.tree_cover_missing_cells)}
+            </strong>
+          </div>
+
+          <div>
+            <span>Steep-slope missing cells</span>
+            <strong>
+              {formatCount(coverage.steep_slope_missing_cells)}
+            </strong>
+          </div>
+
+          <div>
+            <span>NDVI-change missing cells</span>
+            <strong>
+              {formatCount(coverage.ndvi_change_missing_cells)}
+            </strong>
+          </div>
+
+          <div>
+            <span>River proximity available</span>
+            <strong>
+              {coverage.river_proximity_available ? "Yes" : "No"}
+            </strong>
+          </div>
+        </div>
+
+        {coverage.missing_raster_handling && (
+          <p>{coverage.missing_raster_handling}</p>
+        )}
+      </div>
+
+      <div className="redesign-evidence-block">
+        <h5>Missing data warnings</h5>
+
+        {warnings.length > 0 ? (
+          <ul>
+            {warnings.map(function (warning) {
+              return <li key={warning}>{warning}</li>;
+            })}
+          </ul>
+        ) : (
+          <p>No missing-data warnings were returned for this run.</p>
+        )}
+
+        {coverageIssues.length > 0 && (
+          <ul>
+            {coverageIssues.map(function (issue) {
+              return <li key={issue}>{issue}</li>;
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="redesign-evidence-block">
+        <h5>Environmental analysis and ranking limitations</h5>
+        <ul>
+          <li>
+            Slope is based on coarse 90 m data and is not suitable for
+            precise road engineering.
+          </li>
+          <li>
+            HydroRIVERS may omit smaller streams and local drainage
+            channels.
+          </li>
+          <li>
+            NDVI change compares two observation dates and does not prove
+            vegetation removal, deforestation or environmental damage.
+          </li>
+          <li>
+            The generated routes are preliminary screening alternatives,
+            not engineered road alignments.
+          </li>
+          <li>
+            No route is certified safe, legally compliant or
+            environmentally approved.
+          </li>
+
+          {limitations.map(function (limitation) {
+            return <li key={limitation}>{limitation}</li>;
+          })}
+
+          {allDatasetLimitations.map(function (limitation) {
+            if (!limitations.includes(limitation)) {
+              return <li key={limitation}>{limitation}</li>;
+            }
+
+            return null;
+          })}
+
+          {rankingNotes.map(function (note) {
+            if (!limitations.includes(note)) {
+              return <li key={note}>{note}</li>;
+            }
+
+            return null;
+          })}
+        </ul>
+      </div>
+
+      <div className="redesign-evidence-block">
+        <h5>Ranking coverage rules</h5>
+        <p>
+          Minimum layer coverage:{" "}
+          {formatPercentage(definition.minimum_layer_coverage_percent)}.
+          Maximum coverage spread between routes:{" "}
+          {formatPercentage(definition.maximum_layer_coverage_spread_percent)}
+          . A winner is selected only when every route has adequate
+          coverage for all layers and coverage is comparable.
+        </p>
+        {definition.formula && (
+          <p>Heuristic screening index formula: {definition.formula}</p>
+        )}
+      </div>
+
+      <p className="redesign-not-saved-note">
+        {result.auto_saved === false
+          ? "Generated alternatives are not saved automatically. Existing saved routes are not changed."
+          : "Generated alternatives are kept separately from existing saved routes."}
+      </p>
+    </div>
+  );
+}
+
 function convertSavedRoute(route) {
   const geometry = route.route_geometry;
 
@@ -747,6 +2117,19 @@ export default function MapExplorer() {
   const [analysingRoute, setAnalysingRoute] = useState(false);
   const [loadingRoutes, setLoadingRoutes] = useState(false);
 
+  const [redesignSourceRouteId, setRedesignSourceRouteId] = useState("");
+  const [redesignMaxAlternatives, setRedesignMaxAlternatives] = useState("3");
+  const [redesignGridSize, setRedesignGridSize] = useState("10");
+  const [redesignSlopeThreshold, setRedesignSlopeThreshold] = useState("15");
+  const [redesignResult, setRedesignResult] = useState(null);
+  const [redesignLoading, setRedesignLoading] = useState(false);
+  const [redesignError, setRedesignError] = useState("");
+  const [redesignAnalyst, setRedesignAnalyst] = useState(null);
+  const [redesignAnalystLoading, setRedesignAnalystLoading] = useState(false);
+  const [redesignAnalystError, setRedesignAnalystError] = useState("");
+  const redesignRequestIdRef = useRef(0);
+  const redesignAnalystRequestIdRef = useRef(0);
+
   const [riverGeoJson, setRiverGeoJson] = useState(null);
   const [riverLayerError, setRiverLayerError] = useState("");
 
@@ -785,6 +2168,12 @@ export default function MapExplorer() {
   const [selectedProjectId, setSelectedProjectId] = useState("");
 
   const selectedLayer = MAP_LAYERS[activeLayer];
+
+  const redesignSourceRoute =
+    analysedRoutes.find(function (route) {
+      return String(route.id) === String(redesignSourceRouteId);
+    }) || null;
+  const redesignMapRoutes = getRedesignMapRoutes(redesignResult);
 
   const areaSquareMeters = calculateArea(points);
   const areaHectares = areaSquareMeters / 10000;
@@ -862,49 +2251,45 @@ export default function MapExplorer() {
   }, []);
 
   useEffect(function () {
+    if (!visibleLayers.vegetation || treeCoverRaster) {
+      return undefined;
+    }
+
     let active = true;
 
-    async function loadTreeCoverRaster() {
-      setTreeCoverLoading(true);
-      setTreeCoverError("");
-
-      try {
-        const response = await fetch("/data/Wayanad_TreeCover_Aligned.tif");
-
-        if (!response.ok) {
-          throw new Error("HTTP " + response.status);
+    Promise.resolve()
+      .then(function () {
+        if (active) {
+          setTreeCoverLoading(true);
+          setTreeCoverError("");
         }
 
-        const arrayBuffer = await response.arrayBuffer();
-        const raster = await parseGeoraster(arrayBuffer);
-
-        if (!raster || !raster.values || !raster.values[0]) {
-          throw new Error("The GeoTIFF does not contain a readable raster band.");
-        }
-
+        return loadTreeCoverGeoraster();
+      })
+      .then(function (raster) {
         if (active) {
           setTreeCoverRaster(raster);
           setTreeCoverError("");
         }
-      } catch (error) {
+      })
+      .catch(function (error) {
         if (active) {
           setTreeCoverError(
-            error.message || "Unable to load the tree-cover GeoTIFF."
+            error.message ||
+              "Unable to load the tree-cover GeoTIFF."
           );
         }
-      } finally {
+      })
+      .finally(function () {
         if (active) {
           setTreeCoverLoading(false);
         }
-      }
-    }
-
-    loadTreeCoverRaster();
+      });
 
     return function () {
       active = false;
     };
-  }, []);
+  }, [visibleLayers.vegetation, treeCoverRaster]);
 
   useEffect(function () {
     let active = true;
@@ -959,16 +2344,18 @@ export default function MapExplorer() {
         const parsedBoundary = JSON.parse(savedBoundary);
 
         if (
-          parsedBoundary.points &&
+          parsedBoundary &&
+          typeof parsedBoundary === "object" &&
+          Array.isArray(parsedBoundary.points) &&
           parsedBoundary.points.length >= 3
         ) {
           setPoints(parsedBoundary.points);
           setBoundaryFinished(true);
           setDrawing(false);
 
-          if (parsedBoundary.projectId) {
+          if (isValidProjectId(parsedBoundary.projectId)) {
             setSelectedProjectId(
-              String(parsedBoundary.projectId)
+              String(parsedBoundary.projectId).trim()
             );
           }
         }
@@ -1045,6 +2432,32 @@ export default function MapExplorer() {
     [selectedProjectId]
   );
 
+  function clearRedesignAnalystState() {
+    redesignAnalystRequestIdRef.current += 1;
+    setRedesignAnalyst(null);
+    setRedesignAnalystLoading(false);
+    setRedesignAnalystError("");
+  }
+
+  function resetRedesignState() {
+    redesignRequestIdRef.current += 1;
+    clearRedesignAnalystState();
+    setRedesignSourceRouteId("");
+    setRedesignResult(null);
+    setRedesignError("");
+    setRedesignLoading(false);
+  }
+
+  function handleRedesignSourceChange(event) {
+    const nextRouteId = event.target.value;
+    redesignRequestIdRef.current += 1;
+    clearRedesignAnalystState();
+    setRedesignSourceRouteId(nextRouteId);
+    setRedesignResult(null);
+    setRedesignError("");
+    setRedesignLoading(false);
+  }
+
   function addPoint(point) {
     if (!drawing) {
       return;
@@ -1076,6 +2489,7 @@ export default function MapExplorer() {
   }
 
   function clearPoints() {
+    resetRedesignState();
     setSelectedProjectId("");
     setPoints([]);
     setDrawing(false);
@@ -1085,10 +2499,11 @@ export default function MapExplorer() {
     setAnalysedRoutes([]);
     setRouteNameHistory([]);
 
-    localStorage.removeItem(STORAGE_KEY);
+    clearBoundaryStorage();
   }
 
   function startDrawing() {
+    resetRedesignState();
     setSelectedProjectId("");
     setAnalysedRoutes([]);
     setRouteNameHistory([]);
@@ -1098,7 +2513,7 @@ export default function MapExplorer() {
     setBoundaryFinished(false);
     setDrawing(true);
 
-    localStorage.removeItem(STORAGE_KEY);
+    clearBoundaryStorage();
     setSearchError("");
   }
 
@@ -1146,26 +2561,25 @@ export default function MapExplorer() {
     try {
       const savedProject = await createProject(projectPayload);
 
+      if (!savedProject || !isValidProjectId(savedProject.id)) {
+        throw new Error(
+          "The backend did not return a valid saved project ID."
+        );
+      }
+
       setSavedProjects(function (previous) {
         return [savedProject, ...previous];
       });
 
+      resetRedesignState();
       setSelectedProjectId(String(savedProject.id));
 
-      const boundaryData = {
+      syncBoundaryToStorage({
+        projectId: savedProject.id,
         points: points,
-        areaSquareMeters: areaSquareMeters,
-        areaHectares: areaHectares,
-        areaSquareKm: areaSquareKm,
-        createdAt: new Date().toISOString(),
-        region: "Wayanad, Kerala, India",
-        projectId: savedProject.id
-      };
-
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(boundaryData)
-      );
+        region: savedProject.region,
+        createdAt: savedProject.created_at
+      });
 
       setBoundaryFinished(true);
       setDrawing(false);
@@ -1179,7 +2593,7 @@ export default function MapExplorer() {
   }
 
   function loadSelectedProject(projectId) {
-    setSelectedProjectId(projectId);
+    resetRedesignState();
     setPoints([]);
     setBoundaryFinished(false);
     setDrawing(false);
@@ -1190,20 +2604,37 @@ export default function MapExplorer() {
     setSearchError("");
 
     if (!projectId) {
-      localStorage.removeItem(STORAGE_KEY);
+      setSelectedProjectId("");
+      clearBoundaryStorage();
       return;
     }
 
+    if (!isValidProjectId(projectId)) {
+      setSelectedProjectId("");
+      clearBoundaryStorage();
+      setSearchError("The selected project ID is invalid.");
+      return;
+    }
+
+    const normalizedProjectId = String(projectId).trim();
+
     const project = savedProjects.find(function (item) {
-      return String(item.id) === projectId;
+      return (
+        isValidProjectId(item?.id) &&
+        String(item.id).trim() === normalizedProjectId
+      );
     });
 
     if (!project || !project.boundary) {
-      setPoints([]);
-      setBoundaryFinished(false);
+      setSelectedProjectId("");
+      clearBoundaryStorage();
+      setSearchError(
+        "The selected project could not be loaded because its boundary is missing."
+      );
       return;
     }
 
+    setSelectedProjectId(String(project.id));
     setProjectName(project.name || "Wayanad Development Project");
 
     const geometry = project.boundary;
@@ -1214,11 +2645,13 @@ export default function MapExplorer() {
     } else if (geometry.type === "MultiPolygon") {
       ring = geometry.coordinates[0][0];
     } else {
+      clearBoundaryStorage();
       setSearchError("Unsupported project boundary geometry.");
       return;
     }
 
     if (!Array.isArray(ring) || ring.length < 4) {
+      clearBoundaryStorage();
       setSearchError("The selected project contains an invalid boundary ring.");
       return;
     }
@@ -1232,6 +2665,13 @@ export default function MapExplorer() {
     setPoints(restoredPoints);
     setBoundaryFinished(true);
     setDrawing(false);
+
+    syncBoundaryToStorage({
+      projectId: project.id,
+      points: restoredPoints,
+      region: project.region,
+      createdAt: project.created_at
+    });
   }
 
   function handleProjectSelection(event) {
@@ -1369,11 +2809,201 @@ export default function MapExplorer() {
   }
 
   function clearAnalysedRoutes() {
+    resetRedesignState();
     setAnalysedRoutes([]);
     setRoutePoints([]);
     setRouteDrawing(false);
     setRouteName("Route 1");
     setSearchError("");
+  }
+
+  async function generateRedesignAlternatives() {
+    if (redesignLoading) {
+      return;
+    }
+
+    if (!selectedProjectId) {
+      setRedesignError(
+        "Select a saved project before generating alternatives."
+      );
+      return;
+    }
+
+    if (!redesignSourceRoute) {
+      setRedesignError(
+        "Select a saved source route before generating alternatives."
+      );
+      return;
+    }
+
+    const maxAlternatives = Number(redesignMaxAlternatives);
+    const gridSize = Number(redesignGridSize);
+    const slopeThreshold = Number(redesignSlopeThreshold);
+
+    if (
+      !Number.isInteger(maxAlternatives) ||
+      maxAlternatives < 1 ||
+      maxAlternatives > 3
+    ) {
+      setRedesignError(
+        "Maximum alternatives must be an integer between 1 and 3."
+      );
+      return;
+    }
+
+    if (
+      !Number.isFinite(gridSize) ||
+      gridSize < 5 ||
+      gridSize > 100
+    ) {
+      setRedesignError(
+        "Grid size must be between 5 and 100 metres."
+      );
+      return;
+    }
+
+    if (
+      !Number.isFinite(slopeThreshold) ||
+      slopeThreshold < 0 ||
+      slopeThreshold > 90
+    ) {
+      setRedesignError(
+        "Slope threshold must be between 0 and 90 degrees."
+      );
+      return;
+    }
+
+    const requestId = redesignRequestIdRef.current + 1;
+    redesignRequestIdRef.current = requestId;
+
+    clearRedesignAnalystState();
+    setRedesignLoading(true);
+    setRedesignError("");
+    setRedesignResult(null);
+
+    try {
+      const result = await generateRouteRedesign(
+        selectedProjectId,
+        redesignSourceRoute.id,
+        {
+          max_alternatives: maxAlternatives,
+          grid_size_metres: gridSize,
+          slope_threshold_degrees: slopeThreshold
+        }
+      );
+
+      if (requestId !== redesignRequestIdRef.current) {
+        return;
+      }
+
+      setRedesignResult(result);
+    } catch (error) {
+      if (requestId !== redesignRequestIdRef.current) {
+        return;
+      }
+
+      setRedesignResult(null);
+      setRedesignError(
+        error.message || "Route redesign failed. Try again later."
+      );
+    } finally {
+      if (requestId === redesignRequestIdRef.current) {
+        setRedesignLoading(false);
+      }
+    }
+  }
+
+  async function generateRedesignAnalyst() {
+    if (redesignAnalystLoading || redesignLoading) {
+      return;
+    }
+
+    if (!redesignResult) {
+      setRedesignAnalystError(
+        "Generate alternative corridors before requesting an AI environmental analysis."
+      );
+      return;
+    }
+
+    const projectId =
+      redesignResult.project_id ?? selectedProjectId;
+    const sourceRouteId =
+      redesignResult.source_route?.route_id ??
+      redesignResult.source_route?.id;
+    const configuration = redesignResult.configuration || {};
+
+    if (
+      projectId === null ||
+      projectId === undefined ||
+      projectId === "" ||
+      sourceRouteId === null ||
+      sourceRouteId === undefined ||
+      sourceRouteId === ""
+    ) {
+      setRedesignAnalystError(
+        "The current redesign result has no source route to analyse."
+      );
+      return;
+    }
+
+    const requestId = redesignAnalystRequestIdRef.current + 1;
+    redesignAnalystRequestIdRef.current = requestId;
+
+    setRedesignAnalystLoading(true);
+    setRedesignAnalystError("");
+    setRedesignAnalyst(null);
+
+    try {
+      const result = await generateRouteRedesign(
+        projectId,
+        sourceRouteId,
+        {
+          include_analyst: true,
+          max_alternatives:
+            configuration.max_alternatives_requested,
+          grid_size_metres: configuration.grid_size_metres,
+          slope_threshold_degrees:
+            configuration.slope_threshold_degrees
+        }
+      );
+
+      if (requestId !== redesignAnalystRequestIdRef.current) {
+        return;
+      }
+
+      if (!result || !result.ai_analyst) {
+        throw new Error(
+          "The analyst response did not include an explanation."
+        );
+      }
+
+      setRedesignAnalyst(result.ai_analyst);
+      // Keep the displayed deterministic measurements and ranking unchanged.
+      // Attach the analyst response only for reference.
+      setRedesignResult(function (previous) {
+        if (!previous) {
+          return previous;
+        }
+
+        return {
+          ...previous,
+          ai_analyst: result.ai_analyst
+        };
+      });
+    } catch (error) {
+      if (requestId !== redesignAnalystRequestIdRef.current) {
+        return;
+      }
+
+      setRedesignAnalystError(
+        error.message ||
+          "AI environmental analysis failed. The deterministic comparison is unchanged."
+      );
+    } finally {
+      if (requestId === redesignAnalystRequestIdRef.current) {
+        setRedesignAnalystLoading(false);
+      }
+    }
   }
 
   async function searchLocation(event) {
@@ -1713,7 +3343,6 @@ export default function MapExplorer() {
               <input
                 type="checkbox"
                 checked={visibleLayers.vegetation}
-                disabled={!treeCoverRaster}
                 onChange={function () {
                   toggleLayer("vegetation");
                 }}
@@ -1801,7 +3430,7 @@ export default function MapExplorer() {
               ? "ESA tree-cover raster loaded. Green pixels indicate mapped tree cover."
               : treeCoverError
                 ? `Tree-cover raster unavailable: ${treeCoverError}`
-                : treeCoverLoading
+                : treeCoverLoading && visibleLayers.vegetation
                   ? "Loading ESA tree-cover raster..."
                   : "Tree-cover raster not loaded."}
           </p>
@@ -2342,7 +3971,101 @@ export default function MapExplorer() {
               )}
 
               {routePoints.map(renderRoutePoint)}
+
+              {redesignMapRoutes.map(function (mapRoute) {
+                const route = mapRoute.route || {};
+                const isOriginal = route.role === "original";
+                const screeningIndexText =
+                  route.screening_index !== null &&
+                  route.screening_index !== undefined &&
+                  Number.isFinite(Number(route.screening_index))
+                    ? formatDecimal(route.screening_index, 2)
+                    : route.screening_coverage_adequate === false
+                      ? "Insufficient coverage"
+                      : "Unavailable";
+
+                return (
+                  <React.Fragment key={mapRoute.key}>
+                    {isOriginal && (
+                      <Polyline
+                        positions={mapRoute.points}
+                        pathOptions={{
+                          color: "#0f172a",
+                          weight: 12,
+                          opacity: 0.7,
+                          interactive: false
+                        }}
+                      />
+                    )}
+
+                    <Polyline
+                      positions={mapRoute.points}
+                      pathOptions={{
+                        color: mapRoute.color,
+                        weight: isOriginal ? 7 : 5,
+                        opacity: 1
+                      }}
+                    >
+                      <Popup>
+                        <strong>{mapRoute.label}</strong>
+                        <br />
+                        {mapRoute.roleLabel}
+                        {route.profile && route.profile.name ? (
+                          <>
+                            <br />
+                            Cost profile: {route.profile.name}
+                          </>
+                        ) : null}
+                        <br />
+                        Route length: {formatMetres(route.route_length_metres)}
+                        <br />
+                        Tree cover:{" "}
+                        {formatPercentage(
+                          route.tree_cover_overlap_percentage
+                        )}
+                        <br />
+                        Steep slope:{" "}
+                        {formatPercentage(
+                          route.steep_slope_overlap_percentage
+                        )}
+                        <br />
+                        Screening index: {screeningIndexText}
+                      </Popup>
+                    </Polyline>
+                  </React.Fragment>
+                );
+              })}
             </MapContainer>
+
+            {redesignMapRoutes.length > 0 && (
+              <div
+                className="redesign-map-legend"
+                aria-label="Redesign route legend"
+              >
+                <strong>Redesign Studio routes</strong>
+
+                {redesignMapRoutes.map(function (mapRoute) {
+                  return (
+                    <div
+                      className="redesign-legend-item"
+                      key={mapRoute.key}
+                    >
+                      <span
+                        className="redesign-legend-line"
+                        style={{
+                          backgroundColor: mapRoute.color,
+                          height:
+                            mapRoute.route.role === "original"
+                              ? "5px"
+                              : "4px"
+                        }}
+                      />
+                      <span>{mapRoute.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="map-instruction">
               <MapPin size={15} />
@@ -2354,6 +4077,309 @@ export default function MapExplorer() {
                   : "Choose Draw Boundary or Draw Proposed Route to begin"}
             </div>
           </div>
+
+          <section
+            className="redesign-studio-section"
+            aria-labelledby="redesign-studio-title"
+          >
+            <div className="redesign-studio-header">
+              <div>
+                <span className="map-topbar-label">
+                  ROAD REDESIGN STUDIO
+                </span>
+                <h3 id="redesign-studio-title">
+                  Environmental-Aware Road Redesign Studio
+                </h3>
+                <p>
+                  Generate preliminary alternative corridors for a saved
+                  route. The engine searches for alternative corridors
+                  using mapped tree-cover, steep-slope, negative NDVI
+                  change and mapped river proximity cost surfaces.
+                </p>
+              </div>
+
+              <span className="redesign-studio-badge">
+                SCREENING PROTOTYPE
+              </span>
+            </div>
+
+            <div className="redesign-controls-grid">
+              <div className="redesign-control redesign-control-wide">
+                <label htmlFor="redesign-source-route">
+                  Source saved route
+                </label>
+                <select
+                  id="redesign-source-route"
+                  className="map-project-name-input"
+                  value={redesignSourceRouteId}
+                  onChange={handleRedesignSourceChange}
+                  disabled={
+                    !selectedProjectId ||
+                    loadingRoutes ||
+                    redesignLoading
+                  }
+                >
+                  <option value="">
+                    {!selectedProjectId
+                      ? "Select a saved project first"
+                      : loadingRoutes
+                        ? "Loading saved routes..."
+                        : analysedRoutes.length === 0
+                          ? "No saved routes for this project"
+                          : "Select a saved route"}
+                  </option>
+
+                  {analysedRoutes.map(function (route) {
+                    return (
+                      <option key={route.id} value={String(route.id)}>
+                        {route.name} (Route ID: {route.id})
+                      </option>
+                    );
+                  })}
+                </select>
+
+                <span className="redesign-control-help">
+                  {redesignSourceRoute
+                    ? `Selected route: ${redesignSourceRoute.name} | Route ID: ${redesignSourceRoute.id}`
+                    : "Select the saved route to use as the redesign source."}
+                </span>
+              </div>
+
+              <div className="redesign-control">
+                <label htmlFor="redesign-max-alternatives">
+                  Maximum alternatives
+                </label>
+                <select
+                  id="redesign-max-alternatives"
+                  className="map-project-name-input"
+                  value={redesignMaxAlternatives}
+                  onChange={function (event) {
+                    setRedesignMaxAlternatives(event.target.value);
+                  }}
+                  disabled={redesignLoading}
+                >
+                  <option value="1">1 alternative</option>
+                  <option value="2">2 alternatives</option>
+                  <option value="3">3 alternatives</option>
+                </select>
+              </div>
+
+              <div className="redesign-control">
+                <label htmlFor="redesign-grid-size">
+                  Grid size (metres)
+                </label>
+                <input
+                  id="redesign-grid-size"
+                  className="map-project-name-input"
+                  type="number"
+                  min="5"
+                  max="100"
+                  step="5"
+                  value={redesignGridSize}
+                  onChange={function (event) {
+                    setRedesignGridSize(event.target.value);
+                  }}
+                  disabled={redesignLoading}
+                />
+              </div>
+
+              <div className="redesign-control">
+                <label htmlFor="redesign-slope-threshold">
+                  Slope threshold (degrees)
+                </label>
+                <input
+                  id="redesign-slope-threshold"
+                  className="map-project-name-input"
+                  type="number"
+                  min="0"
+                  max="90"
+                  step="1"
+                  value={redesignSlopeThreshold}
+                  onChange={function (event) {
+                    setRedesignSlopeThreshold(event.target.value);
+                  }}
+                  disabled={redesignLoading}
+                />
+              </div>
+            </div>
+
+            <div className="redesign-actions-row">
+              <button
+                type="button"
+                className="redesign-generate-button"
+                onClick={generateRedesignAlternatives}
+                disabled={
+                  !selectedProjectId ||
+                  !redesignSourceRoute ||
+                  redesignLoading ||
+                  loadingRoutes
+                }
+              >
+                <Activity size={17} />
+                {redesignLoading
+                  ? "Generating alternative corridors..."
+                  : "Generate Alternative Corridors"}
+              </button>
+            </div>
+
+            <p className="redesign-engine-note">
+              The engine searches for alternative corridors on a grid inside
+              the saved project boundary using environmental cost surfaces.
+              Generated routes preserve the original endpoints, are shown
+              separately from saved routes and are not saved automatically.
+            </p>
+
+            {redesignError && (
+              <div className="redesign-error" role="alert">
+                <AlertTriangle size={17} />
+                <span>{redesignError}</span>
+              </div>
+            )}
+
+            {redesignLoading && (
+              <div className="redesign-loading" role="status">
+                <span
+                  className="redesign-loading-spinner"
+                  aria-hidden="true"
+                />
+                Generating alternative corridors for the selected route. This
+                can take a few seconds...
+              </div>
+            )}
+
+            {!redesignLoading && !redesignResult && !redesignError && (
+              <div className="redesign-empty-status">
+                {!selectedProjectId
+                  ? "Select a saved database project to load its saved routes."
+                  : analysedRoutes.length === 0
+                    ? "This project has no saved routes to redesign yet."
+                    : "Select a source route and select Generate Alternative Corridors to start."}
+              </div>
+            )}
+
+            {redesignResult && (
+              <div className="redesign-results">
+                <div className="redesign-result-banner">
+                  <div>
+                    <span className="map-topbar-label">
+                      REDESIGN RESULT
+                    </span>
+                    <strong>
+                      {redesignResult.status ===
+                      "route_redesign_completed"
+                        ? `${(redesignResult.alternatives || []).length} alternative corridor${
+                            (redesignResult.alternatives || []).length === 1
+                              ? ""
+                              : "s"
+                          } generated`
+                        : "No distinct alternative corridors generated"}
+                    </strong>
+                    <p>
+                      Source route:{" "}
+                      {redesignResult.source_route?.route_name ||
+                        "Unavailable"}{" "}
+                      (Route ID:{" "}
+                      {redesignResult.source_route?.route_id ??
+                        "Unavailable"}
+                      ) | Grid:{" "}
+                      {formatDecimal(
+                        redesignResult.configuration?.grid_size_metres,
+                        1
+                      )}{" "}
+                      m | Slope threshold:{" "}
+                      {formatDecimal(
+                        redesignResult.configuration
+                          ?.slope_threshold_degrees,
+                        1
+                      )}{" "}
+                      degrees | Runtime:{" "}
+                      {formatDecimal(
+                        redesignResult.runtime_seconds,
+                        2
+                      )}{" "}
+                      s
+                    </p>
+                  </div>
+
+                  <span className="redesign-auto-saved">
+                    {redesignResult.auto_saved === false
+                      ? "NOT AUTO-SAVED"
+                      : "READ-ONLY"}
+                  </span>
+                </div>
+
+                {(!redesignResult.alternatives ||
+                  redesignResult.alternatives.length === 0) && (
+                  <div className="redesign-no-alternatives" role="status">
+                    <strong>
+                      No distinct alternative corridors were generated for
+                      this route.
+                    </strong>
+                    <p>
+                      {redesignResult.ranking?.reason ||
+                        "The backend returned no alternative corridors. The original route is shown for reference."}
+                    </p>
+                  </div>
+                )}
+
+                <div className="redesign-analyst-action-card">
+                  <div>
+                    <span className="map-topbar-label">
+                      OPTIONAL AI ENVIRONMENTAL ANALYSIS
+                    </span>
+                    <p>
+                      Request an evidence-grounded explanation of this
+                      redesign result. The analyst uses only the measurements
+                      and metadata above. It cannot change the routes,
+                      measurements, screening indices or ranking. If the AI
+                      provider is unavailable, a deterministic evidence-based
+                      fallback is returned and labelled.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="redesign-analyst-button"
+                    onClick={generateRedesignAnalyst}
+                    disabled={
+                      redesignAnalystLoading || redesignLoading
+                    }
+                  >
+                    <Activity size={16} />
+                    {redesignAnalystLoading
+                      ? "Generating explanation..."
+                      : "AI Environmental Analysis"}
+                  </button>
+                </div>
+
+                {redesignAnalystError && (
+                  <div className="redesign-error" role="alert">
+                    <AlertTriangle size={17} />
+                    <span>{redesignAnalystError}</span>
+                  </div>
+                )}
+
+                {redesignAnalystLoading && (
+                  <div className="redesign-loading" role="status">
+                    <span
+                      className="redesign-loading-spinner"
+                      aria-hidden="true"
+                    />
+                    Generating the optional evidence-grounded environmental
+                    analysis. The measured comparison stays available.
+                  </div>
+                )}
+
+                {redesignAnalyst && (
+                  <RedesignAnalystPanel analyst={redesignAnalyst} />
+                )}
+
+                <RedesignComparisonTable result={redesignResult} />
+                <RedesignRankingSummary result={redesignResult} />
+                <RedesignEvidencePanel result={redesignResult} />
+              </div>
+            )}
+          </section>
 
           <div className="map-bottom-info">
             <div>

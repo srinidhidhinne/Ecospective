@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState
 } from "react";
 
@@ -24,8 +25,11 @@ import {
   Compass,
   Route,
   Layers,
-  TrendingUp
+  TrendingUp,
+  Satellite
 } from "lucide-react";
+
+import { getNdviChange } from "../services/api";
 
 import "./Reports.css";
 
@@ -63,6 +67,70 @@ function formatDate(value) {
     dateStyle: "medium",
     timeStyle: "short"
   });
+}
+
+function formatObservationDate(value) {
+  if (!value) return "Date unavailable";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date unavailable";
+  }
+
+  return date.toLocaleDateString("en-IN", {
+    dateStyle: "medium"
+  });
+}
+
+function formatPercent(value, digits = 2) {
+  const number = toFiniteNumber(value);
+
+  return number === null
+    ? "Unavailable"
+    : `${formatNumber(number, digits)}%`;
+}
+
+function getReportProjectId(report) {
+  const candidates = [];
+
+  if (
+    report &&
+    report.projectId !== null &&
+    report.projectId !== undefined
+  ) {
+    candidates.push(report.projectId);
+  }
+
+  try {
+    const savedBoundary = window.localStorage.getItem(
+      "ecospectiveDevelopmentBoundary"
+    );
+
+    if (savedBoundary) {
+      const parsed = JSON.parse(savedBoundary);
+
+      if (
+        parsed &&
+        parsed.projectId !== null &&
+        parsed.projectId !== undefined
+      ) {
+        candidates.push(parsed.projectId);
+      }
+    }
+  } catch {
+    // Ignore unreadable boundary storage.
+  }
+
+  for (const candidate of candidates) {
+    const normalized = String(candidate).trim();
+
+    if (/^\d+$/.test(normalized) && Number(normalized) > 0) {
+      return normalized;
+    }
+  }
+
+  return "";
 }
 
 function readSavedReport() {
@@ -514,6 +582,286 @@ function EnvironmentalSensitivitySection(props) {
   );
 }
 
+function NdviChangeSection(props) {
+  const ndvi = props.ndvi;
+  const dates = (ndvi && ndvi.observation_dates) || {};
+  const hasStatistics =
+    ndvi && ndvi.status === "ndvi_change_completed";
+  const threshold = ndvi
+    ? toFiniteNumber(ndvi.near_zero_threshold_ndvi)
+    : null;
+  const limitations =
+    ndvi && Array.isArray(ndvi.limitations)
+      ? ndvi.limitations
+      : [];
+  const resolution =
+    ndvi && Array.isArray(ndvi.raster_resolution_metres)
+      ? `${ndvi.raster_resolution_metres
+          .map(value => formatNumber(value))
+          .join(" m × ")} m`
+      : "Unavailable";
+
+  return (
+    <section className="reports-section reports-ndvi-section">
+      <div className="reports-ndvi-heading">
+        <div>
+          <h3>
+            <Satellite size={19} />
+            Sentinel-2 NDVI Change
+          </h3>
+
+          <p className="reports-section-intro">
+            NDVI change between two Sentinel-2 observation dates,
+            calculated from the existing processed raster inside
+            the saved project boundary.
+          </p>
+        </div>
+
+        {ndvi && !props.loading && !props.error && (
+          <span
+            className={`reports-ndvi-status ${
+              hasStatistics ? "available" : "insufficient"
+            }`}
+          >
+            {hasStatistics
+              ? "NDVI change available"
+              : "Insufficient valid coverage"}
+          </span>
+        )}
+      </div>
+
+      {props.loading && (
+        <div className="reports-quality-note">
+          <RefreshCw size={18} />
+
+          <p>
+            Loading Sentinel-2 NDVI change results for the saved
+            project...
+          </p>
+        </div>
+      )}
+
+      {!props.loading && props.error && (
+        <div className="reports-quality-note reports-ndvi-error">
+          <AlertTriangle size={18} />
+
+          <div>
+            <strong>NDVI change results could not be loaded</strong>
+
+            <p>{props.error}</p>
+
+            <p>
+              Check that the backend is running and that the saved
+              project boundary exists in the database. The other
+              report sections are not affected.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!props.loading && !props.error && !ndvi && (
+        <div className="reports-quality-note">
+          <Info size={18} />
+
+          <p>
+            No saved project is available for NDVI change analysis.
+            Save a project boundary in Map Explorer and run the
+            assessment in the Development Impact Simulator to link
+            the report to a saved project.
+          </p>
+        </div>
+      )}
+
+      {!props.loading && !props.error && ndvi && (
+        <>
+          <div className="reports-road-overview reports-ndvi-overview">
+            <div>
+              <span>Earlier observation</span>
+              <strong>
+                {formatObservationDate(dates.earlier)}
+              </strong>
+            </div>
+
+            <div>
+              <span>Later observation</span>
+              <strong>
+                {formatObservationDate(dates.later)}
+              </strong>
+            </div>
+
+            <div>
+              <span>Valid-data coverage</span>
+              <strong>
+                {formatPercent(ndvi.valid_data_coverage_percent)}
+              </strong>
+            </div>
+
+            <div>
+              <span>Valid pixels</span>
+              <strong>
+                {formatNumber(ndvi.valid_pixel_count, 0)}
+              </strong>
+            </div>
+          </div>
+
+          {hasStatistics ? (
+            <div className="reports-road-overview reports-ndvi-overview">
+              <div>
+                <span>Mean NDVI change</span>
+                <strong>
+                  {formatNumber(ndvi.mean_ndvi_change, 4)}
+                </strong>
+              </div>
+
+              <div>
+                <span>Median NDVI change</span>
+                <strong>
+                  {formatNumber(ndvi.median_ndvi_change, 4)}
+                </strong>
+              </div>
+
+              <div>
+                <span>Negative change</span>
+                <strong>
+                  {formatPercent(ndvi.negative_change_percent)}
+                </strong>
+              </div>
+
+              <div>
+                <span>Near-zero change</span>
+                <strong>
+                  {formatPercent(ndvi.near_zero_change_percent)}
+                </strong>
+              </div>
+
+              <div>
+                <span>Positive change</span>
+                <strong>
+                  {formatPercent(ndvi.positive_change_percent)}
+                </strong>
+              </div>
+            </div>
+          ) : (
+            <div className="reports-quality-note reports-ndvi-error">
+              <AlertTriangle size={18} />
+
+              <div>
+                <strong>Insufficient valid coverage</strong>
+
+                <p>
+                  {ndvi.warning ||
+                    "Valid NDVI change coverage is insufficient. Statistics are not reported for this boundary."}
+                </p>
+
+                <p>
+                  Mean change, median change and change-class
+                  percentages are not reported for this boundary.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {threshold !== null && hasStatistics && (
+            <p className="reports-ndvi-threshold">
+              Negative change: value below -
+              {formatNumber(threshold, 2)}. Near-zero change: value
+              between -{formatNumber(threshold, 2)} and +
+              {formatNumber(threshold, 2)}. Positive change: value
+              above +{formatNumber(threshold, 2)}. Classes do not
+              overlap and sum to 100% of valid pixels.
+            </p>
+          )}
+
+          <div className="reports-ndvi-meta">
+            <div>
+              <span>Change definition</span>
+              <strong>
+                {ndvi.change_definition || "Unavailable"}
+              </strong>
+            </div>
+
+            <div>
+              <span>Raster resolution</span>
+              <strong>{resolution}</strong>
+            </div>
+
+            <div>
+              <span>Raster CRS</span>
+              <strong>{ndvi.raster_crs || "Unavailable"}</strong>
+            </div>
+
+            <div>
+              <span>Data source</span>
+              <strong>{ndvi.data_source || "Unavailable"}</strong>
+            </div>
+
+            <div>
+              <span>Source file</span>
+              <strong>{ndvi.source_file || "Unavailable"}</strong>
+            </div>
+
+            <div>
+              <span>Pixel inclusion rule</span>
+              <strong>
+                {ndvi.pixel_inclusion_rule || "Unavailable"}
+              </strong>
+            </div>
+          </div>
+
+          <div className="reports-quality-note reports-ndvi-interpretation">
+            <Info size={18} />
+
+            <div>
+              <strong>What NDVI change means</strong>
+
+              <p>
+                NDVI change measures vegetation greenness change
+                between the two observation dates. It does not prove
+                deforestation, construction or environmental damage.
+                A negative value can come from seasonal variation,
+                agriculture, harvesting, land management or other
+                factors.
+              </p>
+
+              {ndvi.interpretation && (
+                <p>{ndvi.interpretation}</p>
+              )}
+            </div>
+          </div>
+
+          {limitations.length > 0 && (
+            <div className="reports-ndvi-limitations">
+              <h4>NDVI data limitations</h4>
+
+              <ul className="reports-source-list">
+                {limitations.map(function (limitation, index) {
+                  return (
+                    <li key={`${index}-${limitation}`}>
+                      {limitation}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+
+      {!props.loading && !ndvi && (
+        <div className="reports-quality-note reports-ndvi-interpretation">
+          <Info size={18} />
+
+          <p>
+            NDVI change measures vegetation greenness change between
+            the observation dates. It does not prove deforestation,
+            construction or environmental damage.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function RoadExposureSection(props) {
   const report = props.report;
 
@@ -830,13 +1178,53 @@ function Reports() {
   const [roadError, setRoadError] = useState(null);
   const [roadLoading, setRoadLoading] = useState(true);
 
+  const [ndviData, setNdviData] = useState(null);
+  const [ndviError, setNdviError] = useState(null);
+  const [ndviLoading, setNdviLoading] = useState(false);
+  const ndviRequestRef = useRef(0);
+
+  const loadNdviReport = useCallback(async function (projectId) {
+    const requestId = ndviRequestRef.current + 1;
+    ndviRequestRef.current = requestId;
+
+    if (!projectId) {
+      setNdviData(null);
+      setNdviError(null);
+      setNdviLoading(false);
+      return;
+    }
+
+    setNdviLoading(true);
+    setNdviError(null);
+
+    try {
+      const data = await getNdviChange(projectId);
+
+      if (ndviRequestRef.current !== requestId) return;
+
+      setNdviData(data);
+    } catch (error) {
+      if (ndviRequestRef.current !== requestId) return;
+
+      setNdviData(null);
+      setNdviError(
+        error.message || "Unable to load NDVI change results."
+      );
+    } finally {
+      if (ndviRequestRef.current === requestId) {
+        setNdviLoading(false);
+      }
+    }
+  }, []);
+
   const loadReport = useCallback(function () {
     const result = readSavedReport();
 
     setReport(result.report);
     setLoadError(result.error);
     setLastRefreshed(new Date());
-  }, []);
+    loadNdviReport(getReportProjectId(result.report));
+  }, [loadNdviReport]);
 
   const loadRoadReport = useCallback(async function () {
     setRoadLoading(true);
@@ -1388,6 +1776,12 @@ function Reports() {
 
           <EnvironmentalSensitivitySection
             sensitivity={sensitivityDetails}
+          />
+
+          <NdviChangeSection
+            ndvi={ndviData}
+            loading={ndviLoading}
+            error={ndviError}
           />
 
           <RoadExposureSection

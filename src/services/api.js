@@ -23,10 +23,25 @@ async function request(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const detail =
-      typeof data.detail === "string"
-        ? data.detail
-        : "The API request failed.";
+    let detail = "The API request failed.";
+
+    if (typeof data.detail === "string") {
+      detail = data.detail;
+    } else if (Array.isArray(data.detail)) {
+      const messages = data.detail
+        .map(function (item) {
+          if (typeof item === "string") {
+            return item;
+          }
+
+          return item && item.msg ? item.msg : "";
+        })
+        .filter(Boolean);
+
+      if (messages.length > 0) {
+        detail = messages.join("; ");
+      }
+    }
 
     throw new Error(detail);
   }
@@ -69,4 +84,84 @@ export function analyzeRoute(
 
 export function getSavedRoutes(projectId) {
   return request(`/api/v1/projects/${projectId}/routes`);
+}
+
+export function generateRouteRedesign(
+  projectId,
+  routeId,
+  options = {}
+) {
+  const maxAlternatives =
+    options.max_alternatives !== undefined
+      ? options.max_alternatives
+      : options.maxAlternatives;
+
+  const gridSize =
+    options.grid_size_metres !== undefined
+      ? options.grid_size_metres
+      : options.gridSizeMetres;
+
+  const slopeThreshold =
+    options.slope_threshold_degrees !== undefined
+      ? options.slope_threshold_degrees
+      : options.slopeThresholdDegrees;
+
+  const includeAnalyst =
+    options.include_analyst !== undefined
+      ? options.include_analyst
+      : options.includeAnalyst;
+
+  const payload = {
+    include_analyst: Boolean(includeAnalyst)
+  };
+
+  if (maxAlternatives !== undefined) {
+    payload.max_alternatives = Number(maxAlternatives);
+  }
+
+  if (gridSize !== undefined) {
+    payload.grid_size_metres = Number(gridSize);
+  }
+
+  if (slopeThreshold !== undefined) {
+    payload.slope_threshold_degrees = Number(slopeThreshold);
+  }
+
+  return request(
+    `/api/v1/projects/${encodeURIComponent(
+      projectId
+    )}/routes/${encodeURIComponent(routeId)}/redesign`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }
+  );
+}
+
+export function getEnvironmentalImpact(
+  projectId,
+  slopeThresholdDegrees = 15
+) {
+  const threshold = encodeURIComponent(
+    slopeThresholdDegrees
+  );
+
+  return request(
+    `/api/v1/projects/${projectId}/environmental-impact?slope_threshold_degrees=${threshold}`
+  );
+}
+
+export function getNdviChange(projectId) {
+  return request(`/api/v1/projects/${projectId}/ndvi-change`);
+}
+
+export function getEnvironmentalAnalyst(
+  projectId,
+  slopeThresholdDegrees = 15
+) {
+  const threshold = encodeURIComponent(slopeThresholdDegrees);
+
+  return request(
+    `/api/v1/projects/${projectId}/environmental-analyst?slope_threshold_degrees=${threshold}`
+  );
 }

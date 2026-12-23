@@ -8,13 +8,18 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-load_dotenv()
+BACKEND_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+load_dotenv(BACKEND_ENV_FILE, override=False)
 
 from app.db import Base, check_database_connection, engine
 from app import models
 from app.routers.projects import router as projects_router
 from app.routers.water import router as water_router
 from app.routers.analysis import router as analysis_router
+from app.routers.ndvi import router as ndvi_router
+from app.routers.ml_features import router as ml_features_router
+from app.routers.environmental_analyst import router as environmental_analyst_router
+from app.routers.route_redesign import router as route_redesign_router
 
 
 APP_NAME = "ECOSPECTIVE API"
@@ -66,6 +71,10 @@ app.add_middleware(
 app.include_router(projects_router)
 app.include_router(analysis_router)
 app.include_router(water_router)
+app.include_router(ndvi_router)
+app.include_router(ml_features_router)
+app.include_router(environmental_analyst_router)
+app.include_router(route_redesign_router)
 
 
 @app.get("/", tags=["System"])

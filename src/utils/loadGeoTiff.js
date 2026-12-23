@@ -1,6 +1,11 @@
 
 import { fromArrayBuffer } from "geotiff";
 
+import {
+  fetchRasterArrayBuffer,
+  getCachedRaster
+} from "./rasterCache";
+
 // WGS84 geographic coordinates to UTM Zone 43N.
 function lonLatToUTM43(lon, lat) {
   const a = 6378137;
@@ -243,16 +248,8 @@ function rasterBoundsToGeographic(bounds, crs) {
   return bounds;
 }
 
-export async function loadGeoTiff(url, options = {}) {
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(
-      `Unable to load ${url}: ${response.status}`
-    );
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
+async function parseGeoTiff(url, options) {
+  const arrayBuffer = await fetchRasterArrayBuffer(url);
   const tiff = await fromArrayBuffer(arrayBuffer);
   const image = await tiff.getImage();
 
@@ -331,6 +328,10 @@ export async function loadGeoTiff(url, options = {}) {
 
   const values = rasterData;
 
+  if (!values || values.length === 0) {
+    throw new Error(`Raster contains no readable values: ${url}`);
+  }
+
   const nativeBounds = [
     fullBounds[0] +
       (left / fullWidth) *
@@ -408,6 +409,21 @@ export async function loadGeoTiff(url, options = {}) {
     fullWidth,
     fullHeight
   };
+}
+
+function getGeoTiffCacheKey(url, options) {
+  const geoBounds = Array.isArray(options.geoBounds)
+    ? options.geoBounds.map(value => Number(value))
+    : null;
+
+  return `geotiff:${url}:${JSON.stringify(geoBounds)}`;
+}
+
+export async function loadGeoTiff(url, options = {}) {
+  return getCachedRaster(
+    getGeoTiffCacheKey(url, options),
+    () => parseGeoTiff(url, options)
+  );
 }
 
 export async function loadWayanadBoundary() {

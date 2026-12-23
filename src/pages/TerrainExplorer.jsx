@@ -117,9 +117,11 @@ function lonLatToUtm43(longitude, latitude) {
 }
 
 function sampleRaster(data, longitude, latitude, projected) {
-  if (!data?.values || !data.bounds || data.width < 1 || data.height < 1) return null;
+  if (!data?.values || data.width < 1 || data.height < 1) return null;
+  const bounds = projected ? data.nativeBounds : data.bounds;
+  if (!bounds) return null;
   const [x, y] = projected ? lonLatToUtm43(longitude, latitude) : [longitude, latitude];
-  const [minX, minY, maxX, maxY] = data.bounds;
+  const [minX, minY, maxX, maxY] = bounds;
   if (x < minX || x > maxX || y < minY || y > maxY) return null;
   const col = Math.min(data.width - 1, Math.max(0, Math.floor(((x - minX) / (maxX - minX)) * data.width)));
   const row = Math.min(data.height - 1, Math.max(0, Math.floor(((maxY - y) / (maxY - minY)) * data.height)));
@@ -313,6 +315,8 @@ function TerrainExplorer() {
   const [slope, setSlope] = useState(null);
   const [aspect, setAspect] = useState(null);
   const [treeCover, setTreeCover] = useState(null);
+  const [treeCoverLoading, setTreeCoverLoading] = useState(false);
+  const [treeCoverError, setTreeCoverError] = useState("");
   const [districtBoundary, setDistrictBoundary] = useState(null);
   const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
@@ -330,19 +334,17 @@ function TerrainExplorer() {
     async function load() {
       try {
         setLoading(true);
-        const [demRaster, slopeRaster, aspectRaster, boundary, treeRaster] = await Promise.all([
+        const [demRaster, slopeRaster, aspectRaster, boundary] = await Promise.all([
           loadGeoTiff("/data/Wayanad_Clipped_DEM.tif"),
           loadGeoTiff("/data/Wayanad_Slope_Corrected.tif"),
           loadGeoTiff("/data/Wayanad_Aspect_Corrected.tif"),
-          loadWayanadBoundary(),
-          loadGeoTiff("/data/Wayanad_TreeCover_Aligned.tif", { sampleSize: [1200, 1000] }).catch(() => null)
+          loadWayanadBoundary()
         ]);
         if (!active) return;
         setDem(demRaster);
         setSlope(slopeRaster);
         setAspect(aspectRaster);
         setDistrictBoundary(geometryOf(boundary) || boundary.features?.[0]?.geometry || boundary);
-        setTreeCover(treeRaster);
         const projectResponse = await apiRequest("/api/v1/projects");
         if (!active) return;
         const projectList = asArray(projectResponse);
@@ -357,6 +359,26 @@ function TerrainExplorer() {
     load();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!dem) return undefined;
+    let active = true;
+    async function loadTreeCoverRaster() {
+      try {
+        setTreeCoverLoading(true);
+        setTreeCoverError("");
+        const treeRaster = await loadGeoTiff("/data/Wayanad_TreeCover_Aligned.tif");
+        if (!active) return;
+        setTreeCover(treeRaster);
+      } catch (treeLoadError) {
+        if (active) setTreeCoverError(treeLoadError.message || "Unable to load tree-cover raster.");
+      } finally {
+        if (active) setTreeCoverLoading(false);
+      }
+    }
+    loadTreeCoverRaster();
+    return () => { active = false; };
+  }, [dem]);
 
   useEffect(() => {
     if (!selectedProjectId) {
@@ -474,6 +496,8 @@ function TerrainExplorer() {
           {mode === "slope" && <><p><i style={{ background: "#56d6a0" }} /> Below 15°</p><p><i style={{ background: "#e5c76c" }} /> 15°–30°</p><p><i style={{ background: "#ff647c" }} /> Above 30°</p></>}
           {mode === "aspect" && <p>North · East · South · West-facing classes are shown in distinct colours.</p>}
           {mode === "vegetation" && <p>Green represents mapped ESA WorldCover 2021 tree-cover class 10. Other land cover is darkened.</p>}
+          {mode === "vegetation" && treeCoverLoading && <p>Loading tree-cover raster…</p>}
+          {mode === "vegetation" && treeCoverError && <p>Tree-cover raster unavailable: {treeCoverError}</p>}
           
         </div></div>
         <label className="terrain-wireframe"><input type="checkbox" checked={wireframe} onChange={(event) => setWireframe(event.target.checked)} /> Wireframe terrain</label>
@@ -498,8 +522,8 @@ function TerrainExplorer() {
     </section>
 
     <section className="tree-impact-section">
-      <div className="tree-impact-heading"><div><span className="terrain-eyebrow">ENVIRONMENTAL BASELINE</span><h2><Leaf size={22} /> Tree-cover context</h2><p>District-wide sampled tree-cover baseline from ESA WorldCover 2021.</p></div><span className="tree-impact-status">{treeStats ? "RASTER LOADED" : "DATA UNAVAILABLE"}</span></div>
-      {treeStats ? <div className="tree-impact-grid"><div className="tree-impact-card"><span><Trees size={16} /> TREE-COVER SAMPLES</span><strong>{treeStats.trees.toLocaleString("en-IN")}</strong><small>Sampled tree-cover cells</small></div><div className="tree-impact-card"><span><Activity size={16} /> VALID SAMPLES</span><strong>{treeStats.valid.toLocaleString("en-IN")}</strong><small>Valid sampled cells</small></div><div className="tree-impact-card"><span><Layers size={16} /> TREE-COVER SHARE</span><strong>{treeStats.percentage.toFixed(2)}%</strong><small>Share of valid samples</small></div></div> : <p className="tree-impact-waiting">Tree-cover raster could not be loaded or sampled.</p>}
+      <div className="tree-impact-heading"><div><span className="terrain-eyebrow">ENVIRONMENTAL BASELINE</span><h2><Leaf size={22} /> Tree-cover context</h2><p>District-wide sampled tree-cover baseline from ESA WorldCover 2021.</p></div><span className="tree-impact-status">{treeStats ? "RASTER LOADED" : treeCoverLoading ? "LOADING" : treeCoverError ? "LOAD FAILED" : "DATA UNAVAILABLE"}</span></div>
+      {treeStats ? <div className="tree-impact-grid"><div className="tree-impact-card"><span><Trees size={16} /> TREE-COVER SAMPLES</span><strong>{treeStats.trees.toLocaleString("en-IN")}</strong><small>Sampled tree-cover cells</small></div><div className="tree-impact-card"><span><Activity size={16} /> VALID SAMPLES</span><strong>{treeStats.valid.toLocaleString("en-IN")}</strong><small>Valid sampled cells</small></div><div className="tree-impact-card"><span><Layers size={16} /> TREE-COVER SHARE</span><strong>{treeStats.percentage.toFixed(2)}%</strong><small>Share of valid samples</small></div></div> : <p className="tree-impact-waiting">{treeCoverLoading ? "Loading tree-cover raster..." : treeCoverError ? `Tree-cover raster unavailable: ${treeCoverError}` : "Tree-cover raster could not be loaded or sampled."}</p>}
       <div className="tree-impact-note"><Info size={17} /><span>This is a sampled district-wide baseline, not project-specific vegetation loss. Tree-cover class 10 is not a legal forest boundary and must not be interpreted as confirmed construction damage.</span></div>
     </section>
 

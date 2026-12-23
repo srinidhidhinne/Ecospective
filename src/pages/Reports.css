@@ -947,4 +947,155 @@
   }
 }
 
+/* ==========================================================
+   SENTINEL-2 NDVI CHANGE REPORT SECTION
+   ========================================================== */
+
+.reports-ndvi-section {
+  border-top: 2px solid #d1fae5;
+  padding-top: 22px;
+}
+
+.reports-ndvi-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.reports-ndvi-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.reports-ndvi-status {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.reports-ndvi-status.available {
+  color: #047857;
+  background: #d1fae5;
+}
+
+.reports-ndvi-status.insufficient {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.reports-ndvi-overview {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.reports-ndvi-threshold {
+  margin: 12px 0 0;
+  color: #475569;
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.reports-ndvi-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.reports-ndvi-meta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+}
+
+.reports-ndvi-meta span {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.reports-ndvi-meta strong {
+  color: #1e293b;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.reports-ndvi-section .reports-quality-note {
+  margin-top: 16px;
+}
+
+.reports-ndvi-section .reports-quality-note > div {
+  min-width: 0;
+}
+
+.reports-ndvi-section .reports-quality-note strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.reports-ndvi-section .reports-quality-note > div > p {
+  margin-top: 6px;
+}
+
+.reports-ndvi-interpretation {
+  break-inside: avoid;
+}
+
+.reports-ndvi-limitations {
+  margin-top: 18px;
+}
+
+.reports-ndvi-limitations h4 {
+  margin: 0 0 12px;
+  color: #1e293b;
+  font-size: 14px;
+}
+
+@media (max-width: 900px) {
+  .reports-ndvi-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reports-ndvi-meta {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .reports-ndvi-heading {
+    flex-direction: column;
+  }
+
+  .reports-ndvi-overview {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media print {
+  .reports-ndvi-section {
+    break-before: auto;
+    page-break-before: auto;
+  }
+
+  .reports-ndvi-overview,
+  .reports-ndvi-meta > div,
+  .reports-ndvi-interpretation,
+  .reports-ndvi-limitations {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
 
